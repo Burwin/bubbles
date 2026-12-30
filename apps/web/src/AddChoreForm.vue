@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { isCalendarDate, isValidRepeatCount, type RepeatUnit } from "@bubbles/core";
+import { isCalendarDate, isRepeatWithinLimit, isTitleWithinLimit, isValidRepeatCount, type RepeatUnit } from "@bubbles/core";
 
 export interface NewChore {
   title: string;
@@ -43,7 +43,12 @@ const intervalText = computed(() => {
 
 const problem = computed(() => {
   if (!title.value.trim()) return "Give the chore a title.";
+  if (!isTitleWithinLimit(title.value)) return "The title can be at most 100 characters long. Shorten it and try again.";
   if (!everyNumber.value) return "Choose a whole number, 1 or more, for the days, weeks, or months between repeats.";
+  if (!isRepeatWithinLimit({ every: everyNumber.value, unit: unit.value })) {
+    const max = { days: 3650, weeks: 521, months: 120 }[unit.value];
+    return "A chore can repeat at most every 10 years. Choose " + max.toLocaleString("en-US") + " " + unit.value + " or fewer.";
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(firstDue.value)) return "Choose when the chore is first due.";
   if (!isCalendarDate(firstDue.value)) return "Choose a real calendar date for when the chore is first due.";
   return null;

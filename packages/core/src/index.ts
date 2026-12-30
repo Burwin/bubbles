@@ -50,6 +50,18 @@ export function isValidRepeatCount(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
 
+// BUB-65: 10 years is 3,650 days, 521 full weeks (3,647 days), or 120 months.
+export function isRepeatWithinLimit(repeat: RepeatInterval): boolean {
+  if (repeat.unit === "months") return repeat.every <= 120;
+  if (repeat.unit === "weeks") return repeat.every * 7 <= 3650;
+  return repeat.every <= 3650;
+}
+
+// BUB-66: count the saved title, treating each Unicode character as one.
+export function isTitleWithinLimit(title: string): boolean {
+  return Array.from(title.trim()).length <= 100;
+}
+
 export function parseIsoDate(input: Date | string): Date {
   // A Date represents an instant: use the viewer's local calendar day.
   if (input instanceof Date) {

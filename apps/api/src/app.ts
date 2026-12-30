@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { SEED_CHORES, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
-import { isCalendarDate, isValidRepeatCount } from "@bubbles/core";
+import { isCalendarDate, isRepeatWithinLimit, isTitleWithinLimit, isValidRepeatCount } from "@bubbles/core";
 
 export const DEFAULT_OWNER_EMAIL = "burwin.harris@gmail.com";
 const SESSION_COOKIE = "bubbles_session";
@@ -115,12 +115,13 @@ function parseCookies(header?: string): Record<string, string> {
 }
 
 function sanitizeChore(id: string, body: any): HomeMaintenanceChore | null {
-  if (!body || typeof body.title !== "string" || !body.title.trim()) return null;
+  if (!body || typeof body.title !== "string" || !body.title.trim() || !isTitleWithinLimit(body.title)) return null;
   const repeat = body.repeat;
   if (
     !repeat ||
     !isValidRepeatCount(repeat.every) ||
-    !["days", "weeks", "months"].includes(repeat.unit)
+    !["days", "weeks", "months"].includes(repeat.unit) ||
+    !isRepeatWithinLimit(repeat)
   ) {
     return null;
   }
