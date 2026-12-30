@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import type { WeightedItem } from "@bubbles/core";
-import { formatIsoDate, parseIsoDate } from "@bubbles/core";
+import { formatIsoDate, parseIsoDate, type WeightedItem } from "@bubbles/core";
 import { BUBBLE_THEME, formatDueLabel, getBubbleTone, packBubbles } from "./index";
 
 const props = withDefaults(
@@ -252,9 +251,20 @@ function onWindowPointerCancel(e: PointerEvent) {
   onPressCancel(e);
 }
 
+function onWindowClickCapture(e: MouseEvent) {
+  // BUB-73: the release after a hold can land outside the bubble view, for example on Add a chore.
+  if (!suppressNextClick || e.detail === 0) return;
+  suppressNextClick = false;
+  const root = (e.target as Element | null)?.closest?.(".bv-root");
+  if (root) return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("pointerup", onWindowPointerUp);
   window.addEventListener("pointercancel", onWindowPointerCancel);
+  window.addEventListener("click", onWindowClickCapture, true);
 }
 
 onBeforeUnmount(() => {
@@ -262,6 +272,7 @@ onBeforeUnmount(() => {
   if (typeof window !== "undefined") {
     window.removeEventListener("pointerup", onWindowPointerUp);
     window.removeEventListener("pointercancel", onWindowPointerCancel);
+    window.removeEventListener("click", onWindowClickCapture, true);
   }
 });
 
