@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { isCalendarDate, isRepeatWithinLimit, isTitleWithinLimit, isValidRepeatCount, type RepeatUnit } from "@bubbles/core";
 
 export interface NewChore {
@@ -24,10 +24,30 @@ const firstDue = ref("");
 const triedSave = ref(false);
 const dialog = ref<HTMLElement | null>(null);
 const heading = ref<HTMLElement | null>(null);
+const saveButton = ref<HTMLButtonElement | null>(null);
 
 onMounted(() => {
   heading.value?.focus();
 });
+
+// Disabling the submit button drops keyboard focus out of the dialog.
+watch(
+  () => props.saving,
+  (saving) => {
+    const root = dialog.value;
+    if (!root) return;
+    const active = document.activeElement;
+    const lost =
+      !active ||
+      active === document.body ||
+      active === root ||
+      (active instanceof HTMLElement && active.matches(":disabled"));
+    if (!lost) return;
+    if (saving) root.focus({ preventScroll: true });
+    else saveButton.value?.focus({ preventScroll: true });
+  },
+  { flush: "post" }
+);
 
 const everyNumber = computed(() => {
   if (every.value === "" || every.value === null || every.value === undefined) return 0;
@@ -101,6 +121,11 @@ function onDialogKeydown(event: KeyboardEvent) {
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
   const active = document.activeElement;
+  if (active === dialog.value) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+    return;
+  }
   if (event.shiftKey && (active === first || active === heading.value)) {
     event.preventDefault();
     last.focus();
@@ -198,7 +223,7 @@ function submit() {
       <p v-else-if="error" class="problem" role="alert">{{ error }}</p>
 
       <div class="bottom">
-        <button type="submit" class="primary" data-testid="save-chore" :disabled="saving">
+        <button ref="saveButton" type="submit" class="primary" data-testid="save-chore" :disabled="saving">
           {{ saving ? "Adding…" : "Add chore" }}
         </button>
       </div>
