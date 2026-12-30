@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import type { RepeatUnit } from "@bubbles/core";
+import { computed, onMounted, ref } from "vue";
+import { isCalendarDate, isValidRepeatCount, type RepeatUnit } from "@bubbles/core";
 
 export interface NewChore {
   title: string;
@@ -18,14 +18,21 @@ const units: { unit: RepeatUnit; label: string }[] = [
 ];
 
 const title = ref("");
-const every = ref(1);
+const every = ref<number | string>(1);
 const unit = ref<RepeatUnit>("months");
 const firstDue = ref("");
 const triedSave = ref(false);
+const dialog = ref<HTMLElement | null>(null);
+const heading = ref<HTMLElement | null>(null);
+
+onMounted(() => {
+  heading.value?.focus();
+});
 
 const everyNumber = computed(() => {
-  const n = Math.floor(Number(every.value));
-  return Number.isFinite(n) && n >= 1 ? n : 0;
+  if (every.value === "" || every.value === null || every.value === undefined) return 0;
+  const n = Number(every.value);
+  return isValidRepeatCount(n) ? n : 0;
 });
 
 const intervalText = computed(() => {
@@ -36,13 +43,66 @@ const intervalText = computed(() => {
 
 const problem = computed(() => {
   if (!title.value.trim()) return "Give the chore a title.";
-  if (!everyNumber.value) return "Choose how many days, weeks, or months between repeats.";
+  if (!everyNumber.value) return "Choose a whole number, 1 or more, for the days, weeks, or months between repeats.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(firstDue.value)) return "Choose when the chore is first due.";
+  if (!isCalendarDate(firstDue.value)) return "Choose a real calendar date for when the chore is first due.";
   return null;
 });
 
 function step(delta: number) {
   every.value = Math.max(1, (everyNumber.value || 1) + delta);
+}
+
+function onUnitKeydown(event: KeyboardEvent, index: number) {
+  let next: number;
+  switch (event.key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      next = (index + 1) % units.length;
+      break;
+    case "ArrowLeft":
+    case "ArrowUp":
+      next = (index - 1 + units.length) % units.length;
+      break;
+    case "Home":
+      next = 0;
+      break;
+    case "End":
+      next = units.length - 1;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  unit.value = units[next].unit;
+  const group = (event.currentTarget as HTMLElement).parentElement;
+  group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+}
+
+function onDialogKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    if (!props.saving) emit("cancel");
+    return;
+  }
+  if (event.key !== "Tab" || !dialog.value) return;
+  const focusable = Array.from(
+    dialog.value.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href]")
+  ).filter((el) => !el.matches(":disabled") && el.tabIndex >= 0);
+  if (focusable.length === 0) {
+    event.preventDefault();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey && (active === first || active === heading.value)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 function submit() {
@@ -57,9 +117,9 @@ function submit() {
 </script>
 
 <template>
-  <div class="fullscreen-form" data-testid="add-chore-form" role="dialog" aria-modal="true" aria-label="Add a chore">
+  <div ref="dialog" class="fullscreen-form" data-testid="add-chore-form" role="dialog" aria-modal="true" aria-label="Add a chore" tabindex="-1" @keydown="onDialogKeydown">
     <div class="nav">
-      <button type="button" class="cancel" data-testid="cancel-add" @click="emit('cancel')">Cancel</button>
+      <button type="button" class="cancel" data-testid="cancel-add" :disabled="saving" @click="emit('cancel')">Cancel</button>
       <div class="brand">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="10" cy="13" r="7.5" fill="#1b5ba3" />
@@ -71,7 +131,7 @@ function submit() {
     </div>
 
     <form class="form" @submit.prevent="submit">
-      <h2>Add a chore</h2>
+      <h2 ref="heading" tabindex="-1">Add a chore</h2>
 
       <div class="field">
         <label class="flabel" for="chore-title">Title</label>
@@ -104,14 +164,16 @@ function submit() {
         </div>
         <div class="segments" role="radiogroup" aria-label="Repeat unit">
           <button
-            v-for="u in units"
+            v-for="(u, index) in units"
             :key="u.unit"
             type="button"
             role="radio"
             :aria-checked="unit === u.unit"
+            :tabindex="unit === u.unit ? 0 : -1"
             :data-testid="`repeat-unit-${u.unit}`"
             :class="{ active: unit === u.unit }"
             @click="unit = u.unit"
+            @keydown="onUnitKeydown($event, index)"
           >
             {{ u.label }}
           </button>
@@ -166,6 +228,9 @@ function submit() {
   color: #1b5ba3;
 }
 .cancel {
+  min-width: 44px;
+  min-height: 44px;
+  text-align: left;
   border: 0;
   background: none;
   color: #1b5ba3;
@@ -229,9 +294,17 @@ h2 {
   border-radius: 14px;
   padding: 0 7px;
 }
+.cancel:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+h2:focus {
+  outline: none;
+}
 .step {
-  width: 38px;
-  height: 38px;
+  flex: none;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 10px;
   background: #e7f0fa;
@@ -242,6 +315,7 @@ h2 {
 .every-input {
   flex: 1;
   min-width: 0;
+  min-height: 44px;
   border: 0;
   background: transparent;
   text-align: center;
@@ -267,6 +341,8 @@ h2 {
 }
 .segments button {
   flex: 1;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   text-align: center;

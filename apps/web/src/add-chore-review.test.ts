@@ -11,7 +11,7 @@ const json = (status: number, body: unknown) =>
 
 let stored: Map<string, any>;
 let puts: string[];
-let intercept: null | ((url: string, method: string, init?: RequestInit) => Promise<Response | undefined>);
+let intercept: null | ((url: string, method: string, init?: RequestInit) => Promise<Response | void>);
 let wrappers: VueWrapper[];
 
 async function baseFetch(input: any, init?: RequestInit): Promise<Response> {
@@ -141,6 +141,7 @@ describe("H-348 — saving a chore once", () => {
         ids.push(url);
         if (ids.length === 1) return json(500, { error: "failed" });
       }
+      return undefined;
     };
     await save(wrapper);
     await save(wrapper);
@@ -166,7 +167,7 @@ describe("H-348 — saving a chore once", () => {
     intercept = async (url, method, init) => {
       if (method === "PUT") {
         const id = decodeURIComponent(url.split("/").pop()!);
-        const chore = { ...JSON.parse(String(init?.body)), title: "Clean the gutters", id };
+        const chore = { ...JSON.parse(String(init?.body)), title: "Chore returned by server", id };
         stored.set(id, chore);
         return json(200, { chore });
       }
@@ -174,8 +175,9 @@ describe("H-348 — saving a chore once", () => {
     };
     await save(wrapper);
     expect(wrapper.find('[data-testid="main-screen"]').exists()).toBe(true);
-    expect(wrapper.findAll('[data-testid="bubble"]')).toHaveLength(1);
-    expect(wrapper.find('[data-testid="bubble"]').text()).toContain("Clean the gutters");
+    const main = wrapper.find('[data-testid="main-screen"]');
+    expect(main.text()).toContain("Chore returned by server");
+    expect(main.text()).not.toContain("Clean the gutters");
   });
 
   it("an expired session while saving shows the sign-in screen", async () => {
@@ -283,7 +285,7 @@ describe("H-348 — form validation", () => {
       await input.setValue(date);
       await saveForm(wrapper);
       expect(saved(wrapper)).toHaveLength(0);
-      expect(wrapper.find('[role="alert"]').text()).toMatch(/real date|valid date/i);
+      expect(wrapper.find('[role="alert"]').text()).toMatch(/real calendar date/i);
     }
   );
 

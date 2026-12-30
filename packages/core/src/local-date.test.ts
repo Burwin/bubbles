@@ -44,7 +44,7 @@ describe("the viewer's local calendar date", () => {
     expect(scored.daysUntilDue).toBe(daysUntilDue);
     expect(scored.weight).toBeCloseTo(weight, 6);
     expect(calculateWeight(item, now)).toBeCloseTo(weight, 6);
-    const source: BubbleSource<null> = { id: "home", toBubbleItems: () => [item] };
+    const source: BubbleSource<null> = { id: "home", name: "Home", toBubbleItems: () => [item] };
     const merged = mergeSources(
       [{ source, records: [] }],
       now

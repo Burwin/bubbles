@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { SEED_CHORES, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
+import { isCalendarDate, isValidRepeatCount } from "@bubbles/core";
 
 export const DEFAULT_OWNER_EMAIL = "burwin.harris@gmail.com";
 const SESSION_COOKIE = "bubbles_session";
@@ -118,13 +119,12 @@ function sanitizeChore(id: string, body: any): HomeMaintenanceChore | null {
   const repeat = body.repeat;
   if (
     !repeat ||
-    typeof repeat.every !== "number" ||
-    repeat.every <= 0 ||
+    !isValidRepeatCount(repeat.every) ||
     !["days", "weeks", "months"].includes(repeat.unit)
   ) {
     return null;
   }
-  if (typeof body.firstDueDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.firstDueDate)) {
+  if (!isCalendarDate(body.firstDueDate)) {
     return null;
   }
   // BUB-32, BUB-33: explicitly omit any promise or priority fields

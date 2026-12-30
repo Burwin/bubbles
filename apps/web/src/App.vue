@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { scoreItems } from "@bubbles/core";
 import {
   homeMaintenanceAdapter,
@@ -32,9 +32,31 @@ const allowDevAuth = ref(false);
 const authError = ref<string | null>(null);
 const chores = ref<HomeMaintenanceChore[]>([]);
 const googleBtnEl = ref<HTMLElement | null>(null);
+interface AddChoreSession {
+  readonly id: string;
+}
 const addingChore = ref(false);
 const savingChore = ref(false);
 const addChoreError = ref<string | null>(null);
+const addChoreSession = ref<AddChoreSession | null>(null);
+const addButton = ref<HTMLButtonElement | null>(null);
+
+function openAddChore() {
+  if (addingChore.value) return;
+  // One ID for this form, so retrying a save cannot create a duplicate chore.
+  addChoreSession.value = { id: `chore-${crypto.randomUUID()}` };
+  savingChore.value = false;
+  addChoreError.value = null;
+  addingChore.value = true;
+}
+
+watch(addingChore, async (open) => {
+  if (open) return;
+  await nextTick();
+  if (!addingChore.value && authenticated.value) {
+    addButton.value?.focus();
+  }
+}, { flush: "post" });
 
 const weightedItems = computed(() => {
   const items = homeMaintenanceAdapter.toBubbleItems(chores.value);
@@ -86,32 +108,55 @@ async function devSignIn() {
   await loadChores();
 }
 
+function mergeSavedChore(saved: HomeMaintenanceChore) {
+  const index = chores.value.findIndex((c) => c.id === saved.id);
+  if (index >= 0) {
+    chores.value = chores.value.map((c, i) => (i === index ? saved : c));
+  } else {
+    chores.value = [...chores.value, saved];
+  }
+}
+
 // H-348: save a new chore on the server (BUB-4), then show it on the main view.
 async function saveNewChore(chore: NewChore) {
+  const session = addChoreSession.value;
+  if (!session || !addingChore.value || savingChore.value) return;
+  const isCurrent = () => addingChore.value && addChoreSession.value === session;
   savingChore.value = true;
   addChoreError.value = null;
   try {
-    const id = `chore-${crypto.randomUUID()}`;
-    const res = await fetch(`/api/chores/${encodeURIComponent(id)}`, {
+    const res = await fetch(`/api/chores/${encodeURIComponent(session.id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
       body: JSON.stringify({ ...chore, lastDoneDate: null, notes: "" }),
     });
-    if (!res.ok) {
-      addChoreError.value = "The chore could not be saved. Try again.";
+    if (res.status === 401) {
+      if (isCurrent()) {
+        addingChore.value = false;
+        authenticated.value = false;
+        email.value = null;
+        chores.value = [];
+        setTimeout(initGoogleButton, 0);
+      }
       return;
     }
-    await loadChores();
-    addingChore.value = false;
+    if (!res.ok) {
+      if (isCurrent()) addChoreError.value = "The chore could not be saved. Try again.";
+      return;
+    }
+    const data = (await res.json()) as { chore: HomeMaintenanceChore };
+    mergeSavedChore(data.chore);
+    if (isCurrent()) addingChore.value = false;
   } catch {
-    addChoreError.value = "The chore could not be saved. Try again.";
+    if (isCurrent()) addChoreError.value = "The chore could not be saved. Try again.";
   } finally {
-    savingChore.value = false;
+    if (addChoreSession.value === session) savingChore.value = false;
   }
 }
 
 function cancelAddChore() {
+  if (savingChore.value) return;
   addingChore.value = false;
   addChoreError.value = null;
 }
@@ -205,6 +250,7 @@ onMounted(async () => {
 
     <AddChoreForm
       v-else-if="addingChore"
+      :key="addChoreSession?.id"
       :saving="savingChore"
       :error="addChoreError"
       @save="saveNewChore"
@@ -234,7 +280,8 @@ onMounted(async () => {
             data-testid="add-chore-button"
             aria-label="Add a chore"
             title="Add a chore"
-            @click="addingChore = true"
+            ref="addButton"
+            @click="openAddChore"
           >
             +
           </button>
@@ -325,6 +372,8 @@ h1 {
 }
 .signout-btn {
   margin-top: 6px;
+  min-width: 44px;
+  min-height: 44px;
   white-space: nowrap;
   border: 1px solid #c9dbf0;
   background: rgba(255, 255, 255, 0.8);
