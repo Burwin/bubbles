@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { scoreItems } from "@bubbles/core";
+import { formatIsoDate, parseIsoDate, scoreItems } from "@bubbles/core";
 import {
   homeMaintenanceAdapter,
   type HomeMaintenanceChore,
@@ -188,6 +188,61 @@ function cancelAddChore() {
   addChoreError.value = null;
 }
 
+
+const doneError = ref<string | null>(null);
+const savingDone = new Set<string>();
+
+function localToday(): string {
+  return formatIsoDate(parseIsoDate(new Date()));
+}
+
+// H-351: holding a bubble or list chore for 1 second marks it done and saves that day (BUB-4, BUB-51, BUB-70).
+async function markDone(id: string) {
+  const chore = chores.value.find((c) => c.id === id);
+  if (!chore || savingDone.has(id)) return;
+  const previous = chore;
+  const updated: HomeMaintenanceChore = { ...chore, lastDoneDate: localToday() };
+  savingDone.add(id);
+  doneError.value = null;
+  mergeSavedChore(updated);
+  const body: Record<string, unknown> = {
+    title: updated.title,
+    repeat: updated.repeat,
+    firstDueDate: updated.firstDueDate,
+    lastDoneDate: updated.lastDoneDate,
+    notes: updated.notes,
+  };
+  if (updated.importance !== undefined) body.importance = updated.importance;
+  try {
+    const res = await fetch("/api/chores/" + encodeURIComponent(id), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(body),
+    });
+    if (res.status === 401) {
+      authenticated.value = false;
+      email.value = null;
+      chores.value = [];
+      selectedId.value = null;
+      setTimeout(initGoogleButton, 0);
+      return;
+    }
+    if (!res.ok) {
+      mergeSavedChore(previous);
+      doneError.value = "The chore could not be saved as done. It is back as it was.";
+      return;
+    }
+    const data = (await res.json()) as { chore: HomeMaintenanceChore };
+    mergeSavedChore(data.chore);
+  } catch {
+    mergeSavedChore(previous);
+    doneError.value = "The chore could not be saved as done. It is back as it was.";
+  } finally {
+    savingDone.delete(id);
+  }
+}
+
 async function signOut() {
   await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
   authenticated.value = false;
@@ -318,7 +373,8 @@ onMounted(async () => {
         </div>
       </header>
 
-      <BubbleView :items="weightedItems" :width="375" :height="540" @select="openDetails" />
+      <BubbleView :items="weightedItems" :width="375" :height="540" @select="openDetails" @complete="markDone" />
+      <p v-if="doneError" class="done-error" role="alert">{{ doneError }}</p>
     </div>
   </main>
 </template>
@@ -461,6 +517,16 @@ h1 {
   font-size: 14.5px;
   font-weight: 700;
   cursor: pointer;
+}
+.done-error {
+  margin: 8px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fdecec;
+  color: #9e1f1f;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
 }
 .error-box {
   margin-top: 14px;

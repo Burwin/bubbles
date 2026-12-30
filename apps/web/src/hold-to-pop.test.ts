@@ -305,7 +305,6 @@ describe("H-351 — hold a bubble to mark a chore done", () => {
     const wrapper = await openApp();
     const id = centerChore();
     await holdFor(bubble(wrapper, id), 1000);
-    await release(bubble(wrapper, id).exists() ? bubble(wrapper, id) : wrapper.get('[data-testid="main-screen"]'));
     expect(listIds(wrapper)).toContain(id);
     expect(bubbleIds(wrapper)).not.toContain(id);
     wrapper.unmount();
