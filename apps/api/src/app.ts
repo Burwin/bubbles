@@ -10,6 +10,7 @@ const SESSION_COOKIE = "bubbles_session";
 export interface ChoreStore {
   list(): Promise<HomeMaintenanceChore[]>;
   save(chore: HomeMaintenanceChore): Promise<HomeMaintenanceChore>;
+  updateNotes(id: string, notes: string): Promise<HomeMaintenanceChore | null>;
   delete(id: string): Promise<void>;
 }
 
@@ -69,6 +70,14 @@ export class MemoryChoreStore implements ChoreStore {
     const copy = structuredClone(chore);
     this.chores.set(copy.id, copy);
     return structuredClone(copy);
+  }
+
+  async updateNotes(id: string, notes: string): Promise<HomeMaintenanceChore | null> {
+    const current = this.chores.get(id);
+    if (!current) return null;
+    const updated = { ...current, notes };
+    this.chores.set(id, updated);
+    return structuredClone(updated);
   }
 
   async delete(id: string): Promise<void> {
@@ -293,6 +302,21 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const saved = await store.save(chore);
+    res.json({ chore: saved });
+  });
+
+  // BUB-24: change only the notes, preserving any other changes to the chore.
+  app.patch("/api/chores/:id/notes", requireOwner, async (req, res) => {
+    const id = String(req.params.id || "").trim();
+    if (!req.body || typeof req.body.notes !== "string") {
+      res.status(400).json({ error: "Notes must be text." });
+      return;
+    }
+    const saved = id ? await store.updateNotes(id, req.body.notes) : null;
+    if (!saved) {
+      res.status(404).json({ error: "Chore not found." });
+      return;
+    }
     res.json({ chore: saved });
   });
 
