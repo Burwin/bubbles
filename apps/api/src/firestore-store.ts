@@ -38,6 +38,18 @@ export class FirestoreChoreStore implements ChoreStore {
     return chore;
   }
 
+  async markDone(id: string, lastDoneDate: string): Promise<HomeMaintenanceChore | null> {
+    await this.ensureSeeded();
+    const ref = this.db.collection(this.collectionName).doc(id);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const current = snap.data() as HomeMaintenanceChore;
+      tx.update(ref, { lastDoneDate });
+      return { ...current, lastDoneDate };
+    });
+  }
+
   async updateNotes(id: string, notes: string): Promise<HomeMaintenanceChore | null> {
     await this.ensureSeeded();
     const ref = this.db.collection(this.collectionName).doc(id);

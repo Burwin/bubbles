@@ -251,6 +251,13 @@ function onWindowPointerCancel(e: PointerEvent) {
   onPressCancel(e);
 }
 
+function onWindowPointerDownCapture(e: PointerEvent) {
+  // A new press starts a new gesture. If the previous hold ended without a click,
+  // that must not swallow a later click on another control.
+  if (e.isPrimary === false || (typeof e.button === "number" && e.button !== 0)) return;
+  suppressNextClick = false;
+}
+
 function onWindowClickCapture(e: MouseEvent) {
   // BUB-73: the release after a hold can land outside the bubble view, for example on Add a chore.
   if (!suppressNextClick || e.detail === 0) return;
@@ -265,6 +272,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("pointerup", onWindowPointerUp);
   window.addEventListener("pointercancel", onWindowPointerCancel);
   window.addEventListener("click", onWindowClickCapture, true);
+  window.addEventListener("pointerdown", onWindowPointerDownCapture, true);
 }
 
 onBeforeUnmount(() => {
@@ -273,6 +281,7 @@ onBeforeUnmount(() => {
     window.removeEventListener("pointerup", onWindowPointerUp);
     window.removeEventListener("pointercancel", onWindowPointerCancel);
     window.removeEventListener("click", onWindowClickCapture, true);
+    window.removeEventListener("pointerdown", onWindowPointerDownCapture, true);
   }
 });
 

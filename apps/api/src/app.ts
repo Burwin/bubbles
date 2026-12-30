@@ -11,6 +11,7 @@ export interface ChoreStore {
   list(): Promise<HomeMaintenanceChore[]>;
   save(chore: HomeMaintenanceChore): Promise<HomeMaintenanceChore>;
   updateNotes(id: string, notes: string): Promise<HomeMaintenanceChore | null>;
+  markDone(id: string, lastDoneDate: string): Promise<HomeMaintenanceChore | null>;
   delete(id: string): Promise<void>;
 }
 
@@ -70,6 +71,14 @@ export class MemoryChoreStore implements ChoreStore {
     const copy = structuredClone(chore);
     this.chores.set(copy.id, copy);
     return structuredClone(copy);
+  }
+
+  async markDone(id: string, lastDoneDate: string): Promise<HomeMaintenanceChore | null> {
+    const current = this.chores.get(id);
+    if (!current) return null;
+    const updated = { ...current, lastDoneDate };
+    this.chores.set(id, updated);
+    return structuredClone(updated);
   }
 
   async updateNotes(id: string, notes: string): Promise<HomeMaintenanceChore | null> {
@@ -302,6 +311,22 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const saved = await store.save(chore);
+    res.json({ chore: saved });
+  });
+
+  // BUB-3, BUB-4, BUB-51, BUB-70: change only the last-done date, preserving notes and other fields.
+  app.patch("/api/chores/:id/done", requireOwner, async (req, res) => {
+    const id = String(req.params.id || "").trim();
+    const lastDoneDate = req.body?.lastDoneDate;
+    if (!isCalendarDate(lastDoneDate)) {
+      res.status(400).json({ error: "The day the chore was done must be a calendar date." });
+      return;
+    }
+    const saved = id ? await store.markDone(id, lastDoneDate) : null;
+    if (!saved) {
+      res.status(404).json({ error: "Chore not found." });
+      return;
+    }
     res.json({ chore: saved });
   });
 

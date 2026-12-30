@@ -45,15 +45,14 @@ beforeEach(() => {
     if (url.endsWith("/api/chores") && method === "GET") {
       return reply({ chores: clone(server) });
     }
-    const put = /\/api\/chores\/([^/?]+)$/.exec(url);
-    if (put && method === "PUT") {
-      const id = decodeURIComponent(put[1]);
+    const done = /\/api\/chores\/([^/?]+)\/done$/.exec(url);
+    if (done && method === "PATCH") {
+      const id = decodeURIComponent(done[1]);
       const body = JSON.parse(String(init?.body ?? "{}"));
-      const saved = { ...body, id } as HomeMaintenanceChore;
       if (putMode === "fail") return reply({ error: "Could not save." }, 500);
       const commit = () => {
-        server = server.some((c) => c.id === id) ? server.map((c) => (c.id === id ? saved : c)) : [...server, saved];
-        return { ok: true, status: 200, json: () => Promise.resolve({ chore: clone(saved) }) } as Response;
+        server = server.map((c) => (c.id === id ? { ...c, lastDoneDate: body.lastDoneDate } : c));
+        return { ok: true, status: 200, json: () => Promise.resolve({ chore: clone(server.find((c) => c.id === id)) }) } as Response;
       };
       if (putMode === "hold") {
         return new Promise<Response>((resolve) => {
@@ -89,9 +88,9 @@ async function settle() {
 
 function puts() {
   return fetchMock.mock.calls
-    .filter(([, init]) => String((init as RequestInit | undefined)?.method ?? "GET").toUpperCase() === "PUT")
+    .filter(([, init]) => String((init as RequestInit | undefined)?.method ?? "GET").toUpperCase() === "PATCH")
     .map(([input, init]) => ({
-      id: decodeURIComponent(/\/api\/chores\/([^/?]+)$/.exec(String(input))![1]),
+      id: decodeURIComponent(/\/api\/chores\/([^/?]+)\/done$/.exec(String(input))![1]),
       body: JSON.parse(String((init as RequestInit).body ?? "{}")),
     }));
 }
@@ -223,7 +222,8 @@ describe("H-351 — hold a bubble to mark a chore done", () => {
     const id = centerChore();
     const before = server.find((c) => c.id === id)!;
     await holdFor(bubble(wrapper, id), 1000);
-    const body = puts()[0].body;
+    const body = server.find((c) => c.id === id)!;
+    expect(body.lastDoneDate).toBe(TODAY);
     expect(body.title).toBe(before.title);
     expect(body.repeat).toEqual(before.repeat);
     expect(body.firstDueDate).toBe(before.firstDueDate);
