@@ -10,6 +10,22 @@ export interface HomeMaintenanceChore {
   notes: string;
 }
 
+// BUB-85, BUB-86, BUB-87: values the home maintenance forms and server save.
+// The reusable core still accepts any importance.
+export type ChoreImportance = 0.5 | 1 | 2;
+
+export function isChoreImportance(value: unknown): value is ChoreImportance {
+  return value === 0.5 || value === 1 || value === 2;
+}
+
+// BUB-30, BUB-84: show the nearest choice without changing the saved chore.
+export function nearestChoreImportance(value: unknown): ChoreImportance {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+  if (value < 0.75) return 0.5;
+  if (value > 1.5) return 2;
+  return 1;
+}
+
 export const homeMaintenanceAdapter: BubbleSource<HomeMaintenanceChore> = {
   id: "home-maintenance",
   name: "Home maintenance",
