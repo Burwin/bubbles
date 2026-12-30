@@ -406,4 +406,29 @@ describe("H-353 — mark a chore done from its details", () => {
     expect(bubbleIds(again)).toContain(id);
     expect(listIds(again)).not.toContain(id);
   });
+  it("BUB-81, BUB-79: a quick second tap after Mark done does not open another chore or undo the completion", async () => {
+    const w = await openApp();
+    const id = centerChore();
+    await tap(w, id);
+    await tapMarkDone(w);
+    expectMain(w);
+
+    await tap(w, bubbleIds(w)[0]);
+    expectMain(w);
+    const undo = undoButton(w)!;
+    await undo.trigger("pointerdown", PRIMARY);
+    await undo.trigger("pointerup", PRIMARY);
+    await undo.trigger("click", { detail: 2 });
+    await settle();
+    expect((await stored(id)).lastDoneDate).toBe(TODAY);
+    expect(undoShown(w)).toBe(true);
+
+    await wait(500);
+    await undo.trigger("pointerdown", PRIMARY);
+    await undo.trigger("pointerup", PRIMARY);
+    await undo.trigger("click", { detail: 1 });
+    await settle();
+    expect((await stored(id)).lastDoneDate).toBeNull();
+  });
+
 });
