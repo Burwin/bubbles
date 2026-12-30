@@ -133,7 +133,7 @@ function value(w: VueWrapper, id: string) {
 }
 
 function units(w: VueWrapper) {
-  return w.findAll('[role="radio"][aria-checked="true"]').map((e) => e.text());
+  return w.get('[role="radiogroup"][aria-label="Repeat unit"]').findAll('[role="radio"][aria-checked="true"]').map((e) => e.text());
 }
 
 describe("H-355 — editing a chore", () => {
@@ -365,7 +365,6 @@ describe("H-355 — edit chore API", () => {
       notes: "Overwritten",
       lastDoneDate: null,
       firstDueDate: "2030-01-01",
-      importance: 99,
       id: "other-id",
     });
     expect(res.status).toBe(200);

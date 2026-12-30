@@ -357,7 +357,7 @@ describe("H-348 — keyboard and focus", () => {
     await get("weeks").trigger("keydown", { key: "ArrowDown" });
     expect(get("months").attributes("aria-checked")).toBe("true");
     expect(document.activeElement).toBe(get("months").element);
-    expect(wrapper.findAll('[role="radio"]').filter((r) => r.attributes("tabindex") === "0")).toHaveLength(1);
+    expect(wrapper.get('[role="radiogroup"][aria-label="Repeat unit"]').findAll('[role="radio"]').filter((r) => r.attributes("tabindex") === "0")).toHaveLength(1);
   });
 });
 
