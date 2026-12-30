@@ -193,13 +193,18 @@ function cancelAddChore() {
 
 
 const doneError = ref<string | null>(null);
+const detailsDoneError = ref<{ id: string; visit: number; message: string } | null>(null);
 const savingDone = new Set<string>();
+const savingDoneIds = ref<string[]>([]);
+let detailsVisit = 0;
 let doneSession = 0;
 
 watch(authenticated, (signedIn) => {
   if (!signedIn) {
     doneSession++;
+    detailsVisit++;
     doneError.value = null;
+    detailsDoneError.value = null;
   }
 }, { flush: "sync" });
 
@@ -215,20 +220,52 @@ function setLastDone(id: string, lastDoneDate: string | null) {
 // H-351: holding a bubble or list chore for 1 second marks it done and saves that day (BUB-4, BUB-51, BUB-70).
 async function markDone(id: string) {
   if (!authenticated.value || addingChore.value || selectedItem.value || editingNotes.value) return;
+  await saveCompletion(id);
+}
+
+// BUB-56, BUB-81: a single tap marks the chore done; go back to the main view once it is saved.
+async function markDoneFromDetails() {
+  const id = selectedId.value;
+  if (!id || !authenticated.value || addingChore.value || !selectedItem.value || editingNotes.value || editingChore.value) return;
+  const visit = detailsVisit;
+  const saved = await saveCompletion(id, visit);
+  if (saved && visit === detailsVisit && selectedId.value === id) await closeDetails();
+}
+
+const visibleDetailsDoneError = computed(() =>
+  detailsDoneError.value && detailsDoneError.value.id === selectedId.value && detailsDoneError.value.visit === detailsVisit
+    ? detailsDoneError.value.message
+    : null
+);
+
+async function saveCompletion(id: string, details?: number): Promise<boolean> {
   const chore = chores.value.find((c) => c.id === id);
-  if (!chore || savingDone.has(id)) return;
+  if (!chore || savingDone.has(id)) return false;
   const previous = chore.lastDoneDate ?? null;
   const lastDoneDate = localToday();
   const session = doneSession;
-  if (undoing.value) return;
+  if (undoing.value) return false;
   const completion = ++completionCount;
+  const fromDetails = details !== undefined;
   savingDone.add(id);
+  savingDoneIds.value = [...savingDone];
   doneError.value = null;
+  detailsDoneError.value = null;
   undoError.value = null;
-  setLastDone(id, lastDoneDate);
+  // Details keep showing the chore as it was until the completion is saved.
+  if (!fromDetails) setLastDone(id, lastDoneDate);
   const fail = () => {
+    const message = "The chore could not be saved as done. It is back as it was.";
+    if (fromDetails) {
+      if (details === detailsVisit && selectedId.value === id) {
+        detailsDoneError.value = { id, visit: details, message };
+      } else {
+        doneError.value = message;
+      }
+      return;
+    }
     setLastDone(id, previous);
-    doneError.value = "The chore could not be saved as done. It is back as it was.";
+    doneError.value = message;
   };
   try {
     const res = await fetch("/api/chores/" + encodeURIComponent(id) + "/done", {
@@ -237,7 +274,7 @@ async function markDone(id: string) {
       credentials: "include",
       body: JSON.stringify({ lastDoneDate }),
     });
-    if (session !== doneSession || !authenticated.value) return;
+    if (session !== doneSession || !authenticated.value) return false;
     if (res.status === 401) {
       editingNotes.value = null;
       authenticated.value = false;
@@ -245,24 +282,27 @@ async function markDone(id: string) {
       chores.value = [];
       selectedId.value = null;
       setTimeout(initGoogleButton, 0);
-      return;
+      return false;
     }
     if (!res.ok) {
       fail();
-      return;
+      return false;
     }
     const data = (await res.json()) as { chore: HomeMaintenanceChore };
-    if (session !== doneSession || !authenticated.value) return;
+    if (session !== doneSession || !authenticated.value) return false;
     setLastDone(id, data.chore.lastDoneDate);
     // BUB-78: a saved completion ends the Undo for the previous one, unless a later completion was already saved.
     if (completion > latestSavedCompletion) {
       latestSavedCompletion = completion;
       offerUndo(id, previous);
     }
+    return true;
   } catch {
     if (session === doneSession && authenticated.value) fail();
+    return false;
   } finally {
     savingDone.delete(id);
+    savingDoneIds.value = [...savingDone];
   }
 }
 
@@ -518,6 +558,12 @@ watch(authenticated, (signedIn) => {
   }
 }, { flush: "sync" });
 
+// A completion from details only closes the details screen it was started on.
+watch([selectedId, editingNotes, editingChore], () => {
+  detailsVisit++;
+  detailsDoneError.value = null;
+}, { flush: "sync" });
+
 function initGoogleButton() {
   if (!googleClientId.value || !googleBtnEl.value) return;
   const render = () => {
@@ -630,12 +676,16 @@ onMounted(async () => {
       :item="selectedItem"
       editable-notes
       editable-chore
+      completable
+      :completing="savingDoneIds.includes(selectedItem.id) || undoing"
+      :completion-error="visibleDetailsDoneError"
       :return-to-notes="returnToNotes"
       :return-to-chore-edit="returnToChoreEdit"
       :initial-scroll-top="notesScrollTop"
       @back="closeDetails"
       @edit-notes="openNotesEditor"
       @edit-chore="openChoreEditor"
+      @complete="markDoneFromDetails"
     />
 
     <div v-else class="app-screen" :class="{ 'with-undo': undoVisible }" data-testid="main-screen">
