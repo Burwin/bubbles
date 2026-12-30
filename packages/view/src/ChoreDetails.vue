@@ -7,14 +7,21 @@ import { BUBBLE_THEME, formatDueLabel } from "./index";
 const props = defineProps<{
   item: WeightedItem;
   editableNotes?: boolean;
+  editableChore?: boolean;
+  returnToChoreEdit?: boolean;
   returnToNotes?: boolean;
   initialScrollTop?: number;
 }>();
-const emit = defineEmits<{ back: []; editNotes: [scrollTop: number] }>();
+const emit = defineEmits<{ back: []; editNotes: [scrollTop: number]; editChore: [scrollTop: number] }>();
 
 // Move focus into the details when they open, so keyboard and screen reader users land here.
 const rootEl = ref<HTMLElement | null>(null);
 onMounted(() => {
+  if (props.returnToChoreEdit) {
+    if (rootEl.value) rootEl.value.scrollTop = props.initialScrollTop ?? 0;
+    rootEl.value?.querySelector<HTMLElement>('[data-testid="edit-chore"]')?.focus({ preventScroll: true });
+    return;
+  }
   if (props.returnToNotes) {
     if (rootEl.value) rootEl.value.scrollTop = props.initialScrollTop ?? 0;
     rootEl.value?.querySelector<HTMLElement>('[data-testid="edit-notes"]')?.focus({ preventScroll: true });
@@ -142,6 +149,16 @@ const noteBlocks = computed<NoteBlock[]>(() => {
       <div class="cd-detail">
         <div class="cd-pill" :class="`cd-pill-${statusTone}`" data-testid="details-status">{{ statusLabel }}</div>
         <h2 id="cd-details-title" class="cd-title" data-testid="details-title" tabindex="-1">{{ item.title }}</h2>
+        <!-- BUB-74: edit this chore's title and repeat -->
+        <button
+          v-if="editableChore"
+          type="button"
+          class="cd-edit-notes cd-edit-chore"
+          data-testid="edit-chore"
+          @click="emit('editChore', rootEl?.scrollTop ?? 0)"
+        >
+          Edit chore
+        </button>
 
         <div class="cd-card">
           <div class="cd-row" data-testid="details-repeats">
@@ -342,6 +359,10 @@ const noteBlocks = computed<NoteBlock[]>(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.cd-edit-chore {
+  display: block;
+  margin: 0 0 12px;
 }
 .cd-edit-notes {
   min-height: 44px;

@@ -9,8 +9,14 @@ export interface NewChore {
   notes?: string;
 }
 
-const props = defineProps<{ saving?: boolean; error?: string | null }>();
-const emit = defineEmits<{ save: [chore: NewChore]; cancel: [] }>();
+export interface ChoreEdit {
+  title: string;
+  repeat: { every: number; unit: RepeatUnit };
+}
+
+// BUB-13, BUB-25: the same full-screen form and checks are used for adding and editing.
+const props = defineProps<{ saving?: boolean; error?: string | null; editing?: ChoreEdit }>();
+const emit = defineEmits<{ save: [chore: NewChore]; edit: [chore: ChoreEdit]; cancel: [] }>();
 
 const units: { unit: RepeatUnit; label: string }[] = [
   { unit: "days", label: "Days" },
@@ -18,9 +24,10 @@ const units: { unit: RepeatUnit; label: string }[] = [
   { unit: "months", label: "Months" },
 ];
 
-const title = ref("");
-const every = ref<number | string>(1);
-const unit = ref<RepeatUnit>("months");
+// BUB-75: start with the chore's current title and repeat.
+const title = ref(props.editing?.title ?? "");
+const every = ref<number | string>(props.editing?.repeat.every ?? 1);
+const unit = ref<RepeatUnit>(props.editing?.repeat.unit ?? "months");
 const firstDue = ref("");
 const notes = ref("");
 const triedSave = ref(false);
@@ -71,6 +78,7 @@ const problem = computed(() => {
     const max = { days: 3650, weeks: 521, months: 120 }[unit.value];
     return "A chore can repeat at most every 10 years. Choose " + max.toLocaleString("en-US") + " " + unit.value + " or fewer.";
   }
+  if (props.editing) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(firstDue.value)) return "Choose when the chore is first due.";
   if (!isCalendarDate(firstDue.value)) return "Choose a real calendar date for when the chore is first due.";
   return null;
@@ -140,6 +148,13 @@ function onDialogKeydown(event: KeyboardEvent) {
 function submit() {
   triedSave.value = true;
   if (problem.value || props.saving) return;
+  if (props.editing) {
+    emit("edit", {
+      title: title.value.trim(),
+      repeat: { every: everyNumber.value, unit: unit.value },
+    });
+    return;
+  }
   emit("save", {
     title: title.value.trim(),
     repeat: { every: everyNumber.value, unit: unit.value },
@@ -150,9 +165,9 @@ function submit() {
 </script>
 
 <template>
-  <div ref="dialog" class="fullscreen-form" data-testid="add-chore-form" role="dialog" aria-modal="true" aria-label="Add a chore" tabindex="-1" @keydown="onDialogKeydown">
+  <div ref="dialog" class="fullscreen-form" :data-testid="editing ? 'edit-chore-form' : 'add-chore-form'" role="dialog" aria-modal="true" :aria-label="editing ? 'Edit chore' : 'Add a chore'" tabindex="-1" @keydown="onDialogKeydown">
     <div class="nav">
-      <button type="button" class="cancel" data-testid="cancel-add" :disabled="saving" @click="emit('cancel')">Cancel</button>
+      <button type="button" class="cancel" :data-testid="editing ? 'cancel-edit' : 'cancel-add'" :disabled="saving" @click="emit('cancel')">Cancel</button>
       <div class="brand">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="10" cy="13" r="7.5" fill="#1b5ba3" />
@@ -164,7 +179,7 @@ function submit() {
     </div>
 
     <form class="form" @submit.prevent="submit">
-      <h2 ref="heading" tabindex="-1">Add a chore</h2>
+      <h2 ref="heading" tabindex="-1">{{ editing ? "Edit chore" : "Add a chore" }}</h2>
 
       <div class="field">
         <label class="flabel" for="chore-title">Title</label>
@@ -213,7 +228,7 @@ function submit() {
         </div>
       </div>
 
-      <div class="field">
+      <div v-if="!editing" class="field">
         <label class="flabel" for="first-due">First due</label>
         <input id="first-due" v-model="firstDue" data-testid="first-due" class="input" type="date" />
         <p class="help">
@@ -223,7 +238,7 @@ function submit() {
       </div>
 
       <!-- BUB-21: optional notes -->
-      <div class="field">
+      <div v-if="!editing" class="field">
         <label class="flabel notes-label" for="chore-notes">
           <span>Notes / how-to</span> <span class="optional">Optional</span>
         </label>
@@ -241,8 +256,8 @@ function submit() {
       <p v-else-if="error" class="problem" role="alert">{{ error }}</p>
 
       <div class="bottom">
-        <button ref="saveButton" type="submit" class="primary" data-testid="save-chore" :disabled="saving">
-          {{ saving ? "Adding…" : "Add chore" }}
+        <button ref="saveButton" type="submit" class="primary" :data-testid="editing ? 'save-edit' : 'save-chore'" :disabled="saving">
+          {{ editing ? (saving ? "Saving…" : "Save changes") : (saving ? "Adding…" : "Add chore") }}
         </button>
       </div>
     </form>

@@ -1,6 +1,6 @@
 import { Firestore } from "@google-cloud/firestore";
 import { SEED_CHORES, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
-import type { ChoreStore } from "./app.js";
+import type { ChoreEdit, ChoreStore } from "./app.js";
 
 export class FirestoreChoreStore implements ChoreStore {
   private readonly db: Firestore;
@@ -60,6 +60,23 @@ export class FirestoreChoreStore implements ChoreStore {
       const current = snap.data() as HomeMaintenanceChore;
       tx.update(ref, { lastDoneDate });
       return { ...current, lastDoneDate };
+    });
+  }
+
+  // BUB-22, BUB-23: preserve notes, completion date, and every other field.
+  async editChore(id: string, changes: ChoreEdit): Promise<HomeMaintenanceChore | null> {
+    await this.ensureSeeded();
+    const ref = this.db.collection(this.collectionName).doc(id);
+    const update = {
+      title: changes.title,
+      repeat: { every: changes.repeat.every, unit: changes.repeat.unit },
+    };
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const current = snap.data() as HomeMaintenanceChore;
+      tx.update(ref, update);
+      return { ...current, ...update };
     });
   }
 
