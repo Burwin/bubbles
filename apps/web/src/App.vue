@@ -7,6 +7,7 @@ import {
 } from "@bubbles/adapter-home-maintenance";
 import { BubbleView, BUBBLE_THEME, ChoreDetails } from "@bubbles/view";
 import AddChoreForm, { type NewChore } from "./AddChoreForm.vue";
+import EditNotesForm from "./EditNotesForm.vue";
 
 declare global {
   interface Window {
@@ -65,6 +66,7 @@ let returnScrollY = 0;
 let returnFocusId: string | null = null;
 
 function openDetails(id: string) {
+  returnToNotes.value = false;
   returnScrollY = window.scrollY;
   returnFocusId = id;
   selectedId.value = id;
@@ -156,7 +158,7 @@ async function saveNewChore(chore: NewChore) {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ ...chore, lastDoneDate: null, notes: "" }),
+      body: JSON.stringify({ ...chore, lastDoneDate: null, notes: chore.notes ?? "" }),
     });
     if (res.status === 401) {
       if (isCurrent()) {
@@ -196,6 +198,84 @@ async function signOut() {
   selectedId.value = null;
   setTimeout(initGoogleButton, 50);
 }
+
+const editingNotes = ref<{ id: string; title: string; notes: string } | null>(null);
+const savingNotes = ref(false);
+const notesError = ref<string | null>(null);
+const returnToNotes = ref(false);
+const notesScrollTop = ref(0);
+
+// BUB-67: start from the full saved notes, including lines the details don't display.
+function openNotesEditor(scrollTop: number) {
+  const chore = chores.value.find((c) => c.id === selectedId.value);
+  if (!chore) return;
+  notesScrollTop.value = scrollTop;
+  notesError.value = null;
+  savingNotes.value = false;
+  editingNotes.value = { id: chore.id, title: chore.title, notes: chore.notes ?? "" };
+}
+
+function closeNotesEditor() {
+  returnToNotes.value = true;
+  editingNotes.value = null;
+  savingNotes.value = false;
+  notesError.value = null;
+}
+
+// BUB-68: discard the unsaved notes.
+function cancelNotesEditor() {
+  if (!savingNotes.value) closeNotesEditor();
+}
+
+// BUB-24: save only this chore's notes.
+async function saveNotes(notes: string) {
+  const session = editingNotes.value;
+  if (!session || savingNotes.value) return;
+  savingNotes.value = true;
+  notesError.value = null;
+  try {
+    const res = await fetch("/api/chores/" + encodeURIComponent(session.id) + "/notes", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ notes }),
+    });
+    if (editingNotes.value !== session) return;
+    if (res.status === 401) {
+      editingNotes.value = null;
+      selectedId.value = null;
+      authenticated.value = false;
+      email.value = null;
+      chores.value = [];
+      setTimeout(initGoogleButton, 0);
+      return;
+    }
+    if (!res.ok) {
+      notesError.value = "The notes could not be saved. Try again.";
+      return;
+    }
+    const data = await res.json();
+    if (editingNotes.value !== session) return;
+    chores.value = chores.value.map((c) =>
+      c.id === session.id ? { ...c, notes: data.chore.notes } : c
+    );
+    closeNotesEditor();
+  } catch {
+    if (editingNotes.value === session) {
+      notesError.value = "The notes could not be saved. Try again.";
+    }
+  } finally {
+    if (editingNotes.value === session) savingNotes.value = false;
+  }
+}
+
+watch(authenticated, (signedIn) => {
+  if (!signedIn) {
+    editingNotes.value = null;
+    savingNotes.value = false;
+    notesError.value = null;
+  }
+}, { flush: "sync" });
 
 function initGoogleButton() {
   if (!googleClientId.value || !googleBtnEl.value) return;
@@ -285,7 +365,25 @@ onMounted(async () => {
       @cancel="cancelAddChore"
     />
 
-    <ChoreDetails v-else-if="selectedItem" :item="selectedItem" @back="closeDetails" />
+    <EditNotesForm
+      v-else-if="editingNotes && selectedItem"
+      :title="editingNotes.title"
+      :notes="editingNotes.notes"
+      :saving="savingNotes"
+      :error="notesError"
+      @save="saveNotes"
+      @cancel="cancelNotesEditor"
+    />
+
+    <ChoreDetails
+      v-else-if="selectedItem"
+      :item="selectedItem"
+      editable-notes
+      :return-to-notes="returnToNotes"
+      :initial-scroll-top="notesScrollTop"
+      @back="closeDetails"
+      @edit-notes="openNotesEditor"
+    />
 
     <div v-else class="app-screen" data-testid="main-screen">
       <header class="head">

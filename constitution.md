@@ -60,6 +60,7 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-25: Editing a chore opens a full-screen form.
 - BUB-65: A chore can repeat at most every 10 years.
 - BUB-66: A chore's title can be at most 100 characters long.
+- BUB-68: Canceling a change to a chore's notes keeps the notes as they were.
 
 ### Weight and importance
 
@@ -95,6 +96,8 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-48: A chore's details show when it is next due.
 - BUB-63: Tapping a chore in the list of chores that aren't shown as bubbles opens that chore's details.
 - BUB-64: A chore's details have an 'All bubbles' link that goes back to the main view.
+- BUB-67: A chore's details have an 'Edit notes' button that opens that chore's notes for editing.
+- BUB-69: Lines in a chore's notes that start with a number followed by a period show as numbered steps in the chore's details.
 
 ### Marking done and undoing
 

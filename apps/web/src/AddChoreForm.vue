@@ -6,6 +6,7 @@ export interface NewChore {
   title: string;
   repeat: { every: number; unit: RepeatUnit };
   firstDueDate: string;
+  notes?: string;
 }
 
 const props = defineProps<{ saving?: boolean; error?: string | null }>();
@@ -21,6 +22,7 @@ const title = ref("");
 const every = ref<number | string>(1);
 const unit = ref<RepeatUnit>("months");
 const firstDue = ref("");
+const notes = ref("");
 const triedSave = ref(false);
 const dialog = ref<HTMLElement | null>(null);
 const heading = ref<HTMLElement | null>(null);
@@ -142,6 +144,7 @@ function submit() {
     title: title.value.trim(),
     repeat: { every: everyNumber.value, unit: unit.value },
     firstDueDate: firstDue.value,
+    ...(notes.value ? { notes: notes.value } : {}),
   });
 }
 </script>
@@ -217,6 +220,21 @@ function submit() {
           The chore is first due on this date. Until it is first done, its bubble grows over the
           {{ intervalText }} ending on that date.
         </p>
+      </div>
+
+      <!-- BUB-21: optional notes -->
+      <div class="field">
+        <label class="flabel notes-label" for="chore-notes">
+          <span>Notes / how-to</span> <span class="optional">Optional</span>
+        </label>
+        <textarea
+          id="chore-notes"
+          v-model="notes"
+          data-testid="chore-notes"
+          class="input textarea"
+          rows="5"
+          :readonly="saving"
+        />
       </div>
 
       <p v-if="triedSave && problem" class="problem" role="alert">{{ problem }}</p>
@@ -432,5 +450,22 @@ h2:focus {
 }
 .primary:disabled {
   opacity: 0.7;
+}
+.notes-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.optional {
+  font-size: 12px;
+  font-weight: 600;
+  color: #627d99;
+}
+.textarea {
+  display: block;
+  min-height: 120px;
+  font-weight: 500;
+  line-height: 1.5;
+  resize: vertical;
 }
 </style>
