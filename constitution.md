@@ -63,6 +63,9 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-68: Canceling a change to a chore's notes keeps the notes as they were.
 - BUB-75: When editing a chore, the form starts with the chore's current title and repeat.
 - BUB-76: Canceling an edit to a chore keeps the chore as it was.
+- BUB-82: When adding a chore, the form lets the owner choose Low, Normal, or High importance.
+- BUB-83: When editing a chore, the form lets the owner choose Low, Normal, or High importance.
+- BUB-84: When editing a chore, the form starts with the chore's current importance selected.
 
 ### Weight and importance
 
@@ -75,6 +78,9 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-32: Chores have no promise flag.
 - BUB-33: Chores have no priority flag.
 - BUB-62: Until a chore is first done, its weight is the share of time passed in the one full interval ending on its first due date, multiplied by its importance.
+- BUB-85: Choosing Low gives a chore an importance of 0.5.
+- BUB-86: Choosing Normal gives a chore an importance of 1.
+- BUB-87: Choosing High gives a chore an importance of 2.
 
 ### Main view
 
