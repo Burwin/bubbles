@@ -219,12 +219,11 @@ async function markDone(id: string) {
   const previous = chore.lastDoneDate ?? null;
   const lastDoneDate = localToday();
   const session = doneSession;
+  if (undoing.value) return;
   const completion = ++completionCount;
   savingDone.add(id);
   doneError.value = null;
   undoError.value = null;
-  // BUB-78: marking a chore done ends the Undo offered for the previous completion.
-  clearUndo();
   setLastDone(id, lastDoneDate);
   const fail = () => {
     setLastDone(id, previous);
@@ -254,8 +253,11 @@ async function markDone(id: string) {
     const data = (await res.json()) as { chore: HomeMaintenanceChore };
     if (session !== doneSession || !authenticated.value) return;
     setLastDone(id, data.chore.lastDoneDate);
-    // BUB-78: offer Undo for this completion unless a later completion has started since.
-    if (completion === completionCount) offerUndo(id, previous);
+    // BUB-78: a saved completion ends the Undo for the previous one, unless a later completion was already saved.
+    if (completion > latestSavedCompletion) {
+      latestSavedCompletion = completion;
+      offerUndo(id, previous);
+    }
   } catch {
     if (session === doneSession && authenticated.value) fail();
   } finally {
@@ -274,6 +276,7 @@ const undoError = ref<string | null>(null);
 const undoing = ref(false);
 let undoTimer: ReturnType<typeof setTimeout> | undefined;
 let completionCount = 0;
+let latestSavedCompletion = 0;
 
 function clearUndo() {
   if (undoTimer !== undefined) clearTimeout(undoTimer);
@@ -542,7 +545,7 @@ onMounted(async () => {
       @edit-notes="openNotesEditor"
     />
 
-    <div v-else class="app-screen" data-testid="main-screen">
+    <div v-else class="app-screen" :class="{ 'with-undo': undoVisible }" data-testid="main-screen">
       <header class="head">
         <div>
           <div class="brand">
@@ -723,6 +726,9 @@ h1 {
   font-size: 14.5px;
   font-weight: 700;
   cursor: pointer;
+}
+.app-screen.with-undo {
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 .undo-toast {
   position: fixed;
