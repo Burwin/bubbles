@@ -12,6 +12,7 @@ export interface ChoreStore {
   save(chore: HomeMaintenanceChore): Promise<HomeMaintenanceChore>;
   updateNotes(id: string, notes: string): Promise<HomeMaintenanceChore | null>;
   markDone(id: string, lastDoneDate: string): Promise<HomeMaintenanceChore | null>;
+  restoreLastDone(id: string, lastDoneDate: string | null): Promise<HomeMaintenanceChore | null>;
   delete(id: string): Promise<void>;
 }
 
@@ -74,6 +75,15 @@ export class MemoryChoreStore implements ChoreStore {
   }
 
   async markDone(id: string, lastDoneDate: string): Promise<HomeMaintenanceChore | null> {
+    const current = this.chores.get(id);
+    if (!current) return null;
+    const updated = { ...current, lastDoneDate };
+    this.chores.set(id, updated);
+    return structuredClone(updated);
+  }
+
+  // BUB-79, BUB-80: put back only when the chore was last done.
+  async restoreLastDone(id: string, lastDoneDate: string | null): Promise<HomeMaintenanceChore | null> {
     const current = this.chores.get(id);
     if (!current) return null;
     const updated = { ...current, lastDoneDate };
@@ -323,6 +333,22 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const saved = id ? await store.markDone(id, lastDoneDate) : null;
+    if (!saved) {
+      res.status(404).json({ error: "Chore not found." });
+      return;
+    }
+    res.json({ chore: saved });
+  });
+
+  // BUB-3, BUB-79, BUB-80: undo changes only when the chore was last done, to a date or to never done.
+  app.patch("/api/chores/:id/undo", requireOwner, async (req, res) => {
+    const id = String(req.params.id || "").trim();
+    const lastDoneDate = req.body?.lastDoneDate;
+    if (lastDoneDate !== null && !isCalendarDate(lastDoneDate)) {
+      res.status(400).json({ error: "The day the chore was last done must be a calendar date or empty." });
+      return;
+    }
+    const saved = id ? await store.restoreLastDone(id, lastDoneDate) : null;
     if (!saved) {
       res.status(404).json({ error: "Chore not found." });
       return;
