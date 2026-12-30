@@ -111,6 +111,10 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-56: Tapping Mark done in a chore's details marks the chore done with a single tap.
 - BUB-57: After a chore is marked done in any way, Undo shows for 6 seconds.
 - BUB-58: Tapping Undo puts the chore back as it was before it was marked done.
+- BUB-70: Holding a chore in the list of chores that aren't shown as bubbles for 1 second marks that chore done.
+- BUB-71: Holding a chore in the list of chores that aren't shown as bubbles fills a progress ring beside it over 1 second.
+- BUB-72: Letting go of a chore in the list of chores that aren't shown as bubbles before 1 second leaves that chore unchanged.
+- BUB-73: Letting go after a hold doesn't open the chore's details.
 
 ### Appearance
 

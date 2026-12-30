@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { scoreItems } from "@bubbles/core";
+import { formatIsoDate, parseIsoDate, scoreItems } from "@bubbles/core";
 import {
   homeMaintenanceAdapter,
   type HomeMaintenanceChore,
@@ -188,6 +188,73 @@ function cancelAddChore() {
   if (savingChore.value) return;
   addingChore.value = false;
   addChoreError.value = null;
+}
+
+
+const doneError = ref<string | null>(null);
+const savingDone = new Set<string>();
+let doneSession = 0;
+
+watch(authenticated, (signedIn) => {
+  if (!signedIn) {
+    doneSession++;
+    doneError.value = null;
+  }
+}, { flush: "sync" });
+
+function localToday(): string {
+  return formatIsoDate(parseIsoDate(new Date()));
+}
+
+// Update only the completion date in the current local chore, keeping any newer notes.
+function setLastDone(id: string, lastDoneDate: string | null) {
+  chores.value = chores.value.map((c) => (c.id === id ? { ...c, lastDoneDate } : c));
+}
+
+// H-351: holding a bubble or list chore for 1 second marks it done and saves that day (BUB-4, BUB-51, BUB-70).
+async function markDone(id: string) {
+  if (!authenticated.value || addingChore.value || selectedItem.value || editingNotes.value) return;
+  const chore = chores.value.find((c) => c.id === id);
+  if (!chore || savingDone.has(id)) return;
+  const previous = chore.lastDoneDate ?? null;
+  const lastDoneDate = localToday();
+  const session = doneSession;
+  savingDone.add(id);
+  doneError.value = null;
+  setLastDone(id, lastDoneDate);
+  const fail = () => {
+    setLastDone(id, previous);
+    doneError.value = "The chore could not be saved as done. It is back as it was.";
+  };
+  try {
+    const res = await fetch("/api/chores/" + encodeURIComponent(id) + "/done", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ lastDoneDate }),
+    });
+    if (session !== doneSession || !authenticated.value) return;
+    if (res.status === 401) {
+      editingNotes.value = null;
+      authenticated.value = false;
+      email.value = null;
+      chores.value = [];
+      selectedId.value = null;
+      setTimeout(initGoogleButton, 0);
+      return;
+    }
+    if (!res.ok) {
+      fail();
+      return;
+    }
+    const data = (await res.json()) as { chore: HomeMaintenanceChore };
+    if (session !== doneSession || !authenticated.value) return;
+    setLastDone(id, data.chore.lastDoneDate);
+  } catch {
+    if (session === doneSession && authenticated.value) fail();
+  } finally {
+    savingDone.delete(id);
+  }
 }
 
 async function signOut() {
@@ -416,8 +483,10 @@ onMounted(async () => {
         </div>
       </header>
 
-      <BubbleView :items="weightedItems" :width="375" :height="540" @select="openDetails" />
+      <BubbleView :items="weightedItems" :width="375" :height="540" @select="openDetails" @complete="markDone" />
     </div>
+
+    <p v-if="doneError && authenticated" class="done-error" role="alert">{{ doneError }}</p>
   </main>
 </template>
 
@@ -559,6 +628,23 @@ h1 {
   font-size: 14.5px;
   font-weight: 700;
   cursor: pointer;
+}
+.done-error {
+  position: fixed;
+  left: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: min(339px, calc(100vw - 36px));
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fdecec;
+  color: #9e1f1f;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 9px 24px #12365f40;
+  z-index: 20;
+  pointer-events: none;
 }
 .error-box {
   margin-top: 14px;
