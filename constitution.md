@@ -58,6 +58,8 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-23: The owner can edit how a chore repeats.
 - BUB-24: The owner can edit a chore's notes.
 - BUB-25: Editing a chore opens a full-screen form.
+- BUB-65: A chore can repeat at most every 10 years.
+- BUB-66: A chore's title can be at most 100 characters long.
 
 ### Weight and importance
 
