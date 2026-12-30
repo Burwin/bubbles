@@ -257,6 +257,8 @@ describe("H-356 — choosing importance", () => {
     expect(details.get('[data-testid="chore-details"]').text()).not.toMatch(/importance/i);
     const editor = await openEditor(saved.id);
     expect(selected(editor)).toEqual([label]);
+    await store.delete("furnace");
+    await store.delete("empty");
     const main = await openApp();
     expect(weight(main, saved.id)).toBeCloseTo(0.5 * importance, 6);
   });
