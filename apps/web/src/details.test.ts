@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// H-350: Tap a bubble to see a chore's details. Pins BUB-42 to BUB-48.
+// H-350: Tap a bubble to see a chore's details. Pins BUB-42 to BUB-48, BUB-63 and BUB-64.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { scoreItems } from "@bubbles/core";
@@ -97,7 +97,7 @@ describe("H-350 — tap a bubble to see a chore's details", () => {
     wrapper.unmount();
   });
 
-  it("BUB-42: tapping a chore in the More chores list opens that chore's details", async () => {
+  it("BUB-63: tapping a chore in the More chores list opens that chore's details", async () => {
     const wrapper = await openApp();
     const id = firstListId();
     const chore = scored().find((c) => c.id === id)!;
@@ -115,7 +115,7 @@ describe("H-350 — tap a bubble to see a chore's details", () => {
     wrapper.unmount();
   });
 
-  it("BUB-43: a chore's details open as a full screen, and All bubbles goes back", async () => {
+  it("BUB-43, BUB-64: a chore's details open as a full screen, and All bubbles goes back", async () => {
     const wrapper = await openApp();
     await quickTap(wrapper, `[data-testid="bubble"][data-id="${firstBubbleId()}"]`);
     const details = wrapper.get('[data-testid="chore-details"]');
