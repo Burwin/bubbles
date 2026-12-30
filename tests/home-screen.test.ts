@@ -1,8 +1,10 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { JSDOM } from "jsdom";
 import request from "supertest";
+import { build } from "vite";
 import { createApp, MemoryChoreStore } from "../apps/api/src/app";
 
 const root = resolve(__dirname, "..");
@@ -132,16 +134,126 @@ describe("BUB-6: the owner can install bubbles as an app on their phone", () => 
     expect((await request(reopened).get("/api/chores")).status).toBe(401);
   });
 
-  it("BUB-6: the installed app does not cache chores or sign-in responses on the device", () => {
+  it("BUB-6: the installed app does not cache chores or sign-in responses on the device", async () => {
     manifest(); // Requires the installable app to exist.
-    const web = [
-      resolve(root, "apps/web/index.html"),
-      ...files(publicDir),
-      ...files(resolve(root, "apps/web/src")),
-    ].filter((f) => /\.(html|js|ts|vue|webmanifest|css)$/.test(f));
-    for (const f of web) {
-      const text = readFileSync(f, "utf8");
-      expect(text, f).not.toMatch(/\bcaches\s*\.\s*(open|put|add|addAll|match)\b|\bcache\s*\.\s*(put|add|addAll)\b/);
+    const outDir = mkdtempSync(join(tmpdir(), "bubbles-home-screen-"));
+    try {
+      // CI runs tests before the build, so build a fresh copy here.
+      await build({
+        root: resolve(root, "apps/web"),
+        configFile: resolve(root, "apps/web/vite.config.ts"),
+        logLevel: "silent",
+        build: { outDir, emptyOutDir: true, sourcemap: false },
+      });
+      const built = files(outDir);
+      expect(built).toContain(join(outDir, "index.html"));
+      expect(built.some((f) => f.endsWith(".js"))).toBe(true);
+
+      const source = [
+        resolve(root, "apps/web/index.html"),
+        resolve(root, "apps/web/vite.config.ts"),
+        resolve(root, "apps/web/package.json"),
+        resolve(root, "package.json"),
+        ...files(publicDir),
+        ...files(resolve(root, "apps/web/src")),
+        ...files(resolve(root, "packages")).filter((f) => {
+          const parts = f.slice(resolve(root, "packages").length + 1).split("/");
+          return !parts.some((p) => p === "node_modules" || p === "dist") && !f.endsWith(".test.ts");
+        }),
+      ];
+
+      for (const f of [...source, ...built]) {
+        if (!/\.(html|js|mjs|cjs|jsx|ts|tsx|mts|cts|vue|webmanifest|css|json|svg)$/.test(f)) continue;
+        const text = readFileSync(f, "utf8");
+        expect(text, f).not.toMatch(/\bcaches\s*\.\s*(open|put|add|addAll|match)\b|\bcache\s*\.\s*(put|add|addAll)\b/);
+        // Reject any access to service workers, including aliased or bracket access,
+        // and helpers such as vite-plugin-pwa that register them indirectly.
+        expect(text, f).not.toMatch(/serviceWorker|service_worker|registerSW|virtual:pwa|workbox|vite-plugin-pwa/i);
+        expect(text, f).not.toMatch(/\bcaches\b/);
+      }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
     }
+  }, 30000);
+
+  it("BUB-6: chore and authentication responses tell the browser not to store them", async () => {
+    const owner = "owner@example.com";
+    const store = new MemoryChoreStore([]);
+    const app = createApp({
+      ownerEmail: owner,
+      sessionSecret: "home-screen-cache-test-secret",
+      store,
+      allowDevAuth: true,
+      verifier: {
+        async verifyIdToken(idToken: string) {
+          if (idToken === "owner") return { email: owner, email_verified: true };
+          if (idToken === "other") return { email: "other@example.com", email_verified: true };
+          return null;
+        },
+      },
+    });
+
+    const check = async (
+      label: string,
+      pending: PromiseLike<{ status: number; headers: Record<string, any> }>,
+      status: number
+    ) => {
+      const res = await pending;
+      expect(res.status, label).toBe(status);
+      expect(res.headers["cache-control"], label).toBe("no-store");
+      return res;
+    };
+
+    await check("signed-out session", request(app).get("/api/auth/me"), 200);
+    await check("missing token", request(app).post("/api/auth/google").send({}), 400);
+    await check("invalid token", request(app).post("/api/auth/google").send({ idToken: "bad" }), 401);
+    await check("other account", request(app).post("/api/auth/google").send({ idToken: "other" }), 403);
+    await check(
+      "malformed sign-in JSON",
+      request(app).post("/api/auth/google").set("Content-Type", "application/json").send("{"),
+      400
+    );
+    const login = await check(
+      "sign-in",
+      request(app).post("/api/auth/google").send({ idToken: "owner" }),
+      200
+    );
+    const cookie = String(login.headers["set-cookie"]).split(";")[0];
+    if (process.env.NODE_ENV !== "production") {
+      await check("development sign-in", request(app).post("/api/auth/dev"), 200);
+    }
+    const disabledDev = createApp({ ownerEmail: owner, allowDevAuth: false, store });
+    await check("disabled development sign-in", request(disabledDev).post("/api/auth/dev"), 404);
+
+    await check("signed-in session", request(app).get("/api/auth/me").set("Cookie", cookie), 200);
+    await check("signed-out chores", request(app).get("/api/chores"), 401);
+
+    const chore = {
+      title: "Change the furnace filter",
+      repeat: { every: 3, unit: "months" },
+      firstDueDate: "2027-01-01",
+    };
+    await check("save chore", request(app).put("/api/chores/filter").set("Cookie", cookie).send(chore), 200);
+    await check("invalid chore", request(app).put("/api/chores/filter").set("Cookie", cookie).send({}), 400);
+    await check(
+      "malformed chore JSON",
+      request(app).put("/api/chores/filter").set("Cookie", cookie).set("Content-Type", "application/json").send("{"),
+      400
+    );
+    const first = await check("read chores", request(app).get("/api/chores").set("Cookie", cookie), 200);
+    const conditional = request(app).get("/api/chores").set("Cookie", cookie);
+    if (first.headers["etag"]) conditional.set("If-None-Match", first.headers["etag"]);
+    const second = await conditional;
+    expect([200, 304]).toContain(second.status);
+    expect(second.headers["cache-control"]).toBe("no-store");
+    await check("delete chore", request(app).delete("/api/chores/filter").set("Cookie", cookie), 204);
+    await check("sign out", request(app).post("/api/auth/logout").set("Cookie", cookie), 200);
+
+    const broken = new MemoryChoreStore([]);
+    broken.list = async () => {
+      throw new Error("storage unavailable");
+    };
+    const failing = createApp({ ownerEmail: owner, sessionSecret: "home-screen-cache-test-secret", store: broken });
+    await check("storage failure", request(failing).get("/api/chores").set("Cookie", cookie), 500);
   });
 });
