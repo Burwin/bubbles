@@ -162,6 +162,11 @@ export function createApp(options: CreateAppOptions = {}) {
     process.env.NODE_ENV !== "production";
 
   const app = express();
+  // Set before parsing so that error responses are not stored either.
+  app.use(["/api/chores", "/api/auth"], (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
   app.use(express.json());
 
   const setSessionCookie = (res: Response, email: string) => {
