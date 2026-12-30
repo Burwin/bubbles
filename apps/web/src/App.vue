@@ -1,0 +1,315 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { scoreItems } from "@bubbles/core";
+import {
+  homeMaintenanceAdapter,
+  type HomeMaintenanceChore,
+} from "@bubbles/adapter-home-maintenance";
+import { BubbleView, BUBBLE_THEME } from "@bubbles/view";
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: {
+          initialize(config: {
+            client_id: string;
+            callback: (resp: { credential?: string }) => void;
+          }): void;
+          renderButton(el: HTMLElement, opts: Record<string, unknown>): void;
+        };
+      };
+    };
+  }
+}
+
+const loading = ref(true);
+const authenticated = ref(false);
+const email = ref<string | null>(null);
+const googleClientId = ref("");
+const allowDevAuth = ref(false);
+const authError = ref<string | null>(null);
+const chores = ref<HomeMaintenanceChore[]>([]);
+const googleBtnEl = ref<HTMLElement | null>(null);
+
+const weightedItems = computed(() => {
+  const items = homeMaintenanceAdapter.toBubbleItems(chores.value);
+  return scoreItems(items, new Date());
+});
+
+async function loadChores() {
+  const res = await fetch("/api/chores", { credentials: "include" });
+  if (!res.ok) {
+    authenticated.value = false;
+    return;
+  }
+  const data = await res.json();
+  chores.value = data.chores ?? [];
+}
+
+async function handleGoogleCredential(idToken: string) {
+  authError.value = null;
+  const res = await fetch("/api/auth/google", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ idToken }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    authError.value = body.error || "Sign-in refused.";
+    return;
+  }
+  const user = await res.json();
+  authenticated.value = true;
+  email.value = user.email;
+  await loadChores();
+}
+
+async function devSignIn() {
+  authError.value = null;
+  const res = await fetch("/api/auth/dev", {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    authError.value = "Local dev sign-in is disabled.";
+    return;
+  }
+  const user = await res.json();
+  authenticated.value = true;
+  email.value = user.email;
+  await loadChores();
+}
+
+async function signOut() {
+  await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+  authenticated.value = false;
+  email.value = null;
+  chores.value = [];
+  setTimeout(initGoogleButton, 50);
+}
+
+function initGoogleButton() {
+  if (!googleClientId.value || !googleBtnEl.value) return;
+  const render = () => {
+    if (!window.google?.accounts?.id || !googleBtnEl.value) return;
+    window.google.accounts.id.initialize({
+      client_id: googleClientId.value,
+      callback: (resp) => {
+        if (resp.credential) void handleGoogleCredential(resp.credential);
+      },
+    });
+    window.google.accounts.id.renderButton(googleBtnEl.value, {
+      theme: "outline",
+      size: "large",
+      shape: "pill",
+      width: 280,
+    });
+  };
+  if (window.google?.accounts?.id) {
+    render();
+    return;
+  }
+  const script = document.createElement("script");
+  script.src = "https://accounts.google.com/gsi/client";
+  script.async = true;
+  script.defer = true;
+  script.onload = render;
+  document.head.appendChild(script);
+}
+
+onMounted(async () => {
+  try {
+    const res = await fetch("/api/auth/me", { credentials: "include" });
+    const data = await res.json();
+    googleClientId.value = data.googleClientId || "";
+    allowDevAuth.value = Boolean(data.allowDevAuth);
+    if (data.authenticated) {
+      authenticated.value = true;
+      email.value = data.email;
+      await loadChores();
+    } else if (allowDevAuth.value && new URLSearchParams(window.location.search).get("devAuth") === "1") {
+      await devSignIn();
+    }
+  } finally {
+    loading.value = false;
+    if (!authenticated.value) {
+      setTimeout(initGoogleButton, 0);
+    }
+  }
+});
+</script>
+
+<template>
+  <main class="shell" :style="{ background: BUBBLE_THEME.coolBackground, color: BUBBLE_THEME.textPrimary }">
+    <div v-if="loading" class="center-card">
+      <div class="brand-lg">bubbles</div>
+      <p class="muted">Loading…</p>
+    </div>
+
+    <div v-else-if="!authenticated" class="center-card" data-testid="signin-screen">
+      <div class="brand-row">
+        <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="10" cy="13" r="7.5" fill="#1b5ba3" />
+          <circle cx="19" cy="6" r="3.5" fill="#7aaae0" />
+          <circle cx="20" cy="16" r="2.5" fill="#b8d4f2" />
+        </svg>
+        <span class="brand-lg">bubbles</span>
+      </div>
+      <h1>Sign in to see your chores</h1>
+      <p class="muted">Only the owner's Google account can access this bubbles app.</p>
+
+      <div ref="googleBtnEl" class="google-btn-slot"></div>
+
+      <button v-if="allowDevAuth" type="button" class="dev-btn" @click="devSignIn">
+        Continue as owner (local dev)
+      </button>
+
+      <p v-if="authError" class="error-box" role="alert">{{ authError }}</p>
+    </div>
+
+    <div v-else class="app-screen" data-testid="main-screen">
+      <header class="head">
+        <div>
+          <div class="brand">
+            <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10" cy="13" r="7.5" fill="#1b5ba3" />
+              <circle cx="19" cy="6" r="3.5" fill="#7aaae0" />
+              <circle cx="20" cy="16" r="2.5" fill="#b8d4f2" />
+            </svg>
+            bubbles
+          </div>
+          <h1>Home maintenance</h1>
+        </div>
+        <button type="button" class="signout-btn" @click="signOut" title="Sign out">
+          Sign out
+        </button>
+      </header>
+
+      <BubbleView :items="weightedItems" :width="375" :height="540" />
+    </div>
+  </main>
+</template>
+
+<style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+html,
+body {
+  min-height: 100%;
+  background: #e8eff8;
+  font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+</style>
+
+<style scoped>
+.shell {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.app-screen {
+  width: 100%;
+  max-width: 375px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 20px 8px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #1b5ba3;
+  letter-spacing: -0.01em;
+  margin-bottom: 2px;
+}
+h1 {
+  font-size: 26px;
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #122c4a;
+}
+.signout-btn {
+  border: 1px solid #c9dbf0;
+  background: rgba(255, 255, 255, 0.8);
+  color: #1b5ba3;
+  font-weight: 700;
+  font-size: 12.5px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.center-card {
+  margin: auto;
+  width: min(335px, 92vw);
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid #d5e2f1;
+  border-radius: 24px;
+  padding: 32px 24px;
+  text-align: center;
+  box-shadow: 0 10px 28px rgba(20, 68, 125, 0.08);
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.brand-lg {
+  font-size: 20px;
+  font-weight: 800;
+  color: #1b5ba3;
+}
+.center-card h1 {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+.muted {
+  font-size: 14px;
+  color: #45607d;
+  line-height: 1.45;
+  margin-bottom: 20px;
+}
+.google-btn-slot {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+.dev-btn {
+  width: 100%;
+  height: 46px;
+  border: none;
+  border-radius: 14px;
+  background: #1b5ba3;
+  color: #ffffff;
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.error-box {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fdecec;
+  color: #9e1f1f;
+  font-size: 13px;
+  font-weight: 600;
+}
+</style>

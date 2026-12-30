@@ -1,0 +1,45 @@
+import { Firestore } from "@google-cloud/firestore";
+import { SEED_CHORES, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
+import type { ChoreStore } from "./app.js";
+
+export class FirestoreChoreStore implements ChoreStore {
+  private readonly db: Firestore;
+  private readonly collectionName: string;
+  private seeded = false;
+
+  constructor(options?: { projectId?: string; collectionName?: string }) {
+    this.db = new Firestore(options?.projectId ? { projectId: options.projectId } : undefined);
+    this.collectionName = options?.collectionName ?? "chores";
+  }
+
+  private async ensureSeeded(): Promise<void> {
+    if (this.seeded) return;
+    const col = this.db.collection(this.collectionName);
+    const snap = await col.limit(1).get();
+    if (snap.empty) {
+      const batch = this.db.batch();
+      for (const chore of SEED_CHORES) {
+        batch.set(col.doc(chore.id), chore);
+      }
+      await batch.commit();
+    }
+    this.seeded = true;
+  }
+
+  async list(): Promise<HomeMaintenanceChore[]> {
+    await this.ensureSeeded();
+    const snap = await this.db.collection(this.collectionName).get();
+    return snap.docs.map((doc) => doc.data() as HomeMaintenanceChore);
+  }
+
+  async save(chore: HomeMaintenanceChore): Promise<HomeMaintenanceChore> {
+    await this.ensureSeeded();
+    await this.db.collection(this.collectionName).doc(chore.id).set(chore);
+    return chore;
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.ensureSeeded();
+    await this.db.collection(this.collectionName).doc(id).delete();
+  }
+}
