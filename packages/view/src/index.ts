@@ -204,3 +204,4 @@ export function packBubbles(
 }
 
 export { BubbleView };
+export { default as ChoreDetails } from "./ChoreDetails.vue";
