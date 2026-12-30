@@ -5,7 +5,7 @@ import {
   homeMaintenanceAdapter,
   type HomeMaintenanceChore,
 } from "@bubbles/adapter-home-maintenance";
-import { BubbleView, BUBBLE_THEME } from "@bubbles/view";
+import { BubbleView, BUBBLE_THEME, ChoreDetails } from "@bubbles/view";
 
 declare global {
   interface Window {
@@ -31,6 +31,8 @@ const allowDevAuth = ref(false);
 const authError = ref<string | null>(null);
 const chores = ref<HomeMaintenanceChore[]>([]);
 const googleBtnEl = ref<HTMLElement | null>(null);
+const selectedId = ref<string | null>(null);
+const selectedItem = computed(() => weightedItems.value.find((item) => item.id === selectedId.value) ?? null);
 
 const weightedItems = computed(() => {
   const items = homeMaintenanceAdapter.toBubbleItems(chores.value);
@@ -87,6 +89,7 @@ async function signOut() {
   authenticated.value = false;
   email.value = null;
   chores.value = [];
+  selectedId.value = null;
   setTimeout(initGoogleButton, 50);
 }
 
@@ -169,6 +172,8 @@ onMounted(async () => {
       <p v-if="authError" class="error-box" role="alert">{{ authError }}</p>
     </div>
 
+    <ChoreDetails v-else-if="selectedItem" :item="selectedItem" @back="selectedId = null" />
+
     <div v-else class="app-screen" data-testid="main-screen">
       <header class="head">
         <div>
@@ -187,7 +192,7 @@ onMounted(async () => {
         </button>
       </header>
 
-      <BubbleView :items="weightedItems" :width="375" :height="540" />
+      <BubbleView :items="weightedItems" :width="375" :height="540" @select="selectedId = $event" />
     </div>
   </main>
 </template>

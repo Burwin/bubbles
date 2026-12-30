@@ -17,6 +17,38 @@ const props = withDefaults(
   }
 );
 
+// H-350, BUB-42: a quick tap on a bubble (or a chore in the list) selects it.
+// A press held longer than a quick tap is not a tap, so a later hold-to-pop
+// gesture can use longer presses without opening the details.
+const emit = defineEmits<{ select: [id: string] }>();
+const QUICK_TAP_MAX_MS = 500;
+const TAP_MOVE_TOLERANCE_PX = 12;
+let press: { id: string; at: number; x: number; y: number } | null = null;
+
+function onPressStart(id: string, e: PointerEvent) {
+  press = { id, at: Date.now(), x: e.clientX, y: e.clientY };
+}
+
+function onPressEnd(id: string, e: PointerEvent) {
+  const started = press;
+  press = null;
+  if (!started || started.id !== id) return;
+  const held = Date.now() - started.at;
+  const moved = Math.hypot(e.clientX - started.x, e.clientY - started.y);
+  if (held <= QUICK_TAP_MAX_MS && moved <= TAP_MOVE_TOLERANCE_PX) emit("select", id);
+}
+
+function onPressCancel() {
+  press = null;
+}
+
+function onKeySelect(id: string, e: KeyboardEvent) {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    emit("select", id);
+  }
+}
+
 const packed = computed(() =>
   packBubbles(props.items, {
     width: props.width,
@@ -52,6 +84,12 @@ function subFontSize(diameter: number): string {
         :data-center="b.isCenter ? 'true' : 'false'"
         :data-weight="b.item.weight.toFixed(3)"
         class="bv-bubble"
+        role="button"
+        tabindex="0"
+        @pointerdown="onPressStart(b.item.id, $event)"
+        @pointerup="onPressEnd(b.item.id, $event)"
+        @pointercancel="onPressCancel"
+        @keydown="onKeySelect(b.item.id, $event)"
         :class="{ 'bv-center': b.isCenter }"
         :style="{
           left: `${(b.cx - b.diameter / 2).toFixed(2)}px`,
@@ -93,7 +131,14 @@ function subFontSize(diameter: number): string {
           v-for="item in packed.listItems"
           :key="item.id"
           data-testid="list-item"
+          :data-id="item.id"
           class="bv-list-row"
+          role="button"
+          tabindex="0"
+          @pointerdown="onPressStart(item.id, $event)"
+          @pointerup="onPressEnd(item.id, $event)"
+          @pointercancel="onPressCancel"
+          @keydown="onKeySelect(item.id, $event)"
         >
           <span
             class="bv-list-dot"
@@ -121,6 +166,9 @@ function subFontSize(diameter: number): string {
   overflow: hidden;
 }
 .bv-bubble {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   position: absolute;
   border-radius: 50%;
   display: flex;
@@ -207,6 +255,8 @@ function subFontSize(diameter: number): string {
   overflow: hidden;
 }
 .bv-list-row {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   display: flex;
   align-items: center;
   gap: 10px;
