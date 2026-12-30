@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted, ref } from "vue";
 import type { WeightedItem } from "@bubbles/core";
 import { BUBBLE_THEME, formatDueLabel } from "./index";
 
 // H-350: full-screen details for one chore (BUB-43 to BUB-48).
 const props = defineProps<{ item: WeightedItem }>();
 const emit = defineEmits<{ back: [] }>();
+
+// Move focus into the details when they open, so keyboard and screen reader users land here.
+const rootEl = ref<HTMLElement | null>(null);
+onMounted(() => {
+  rootEl.value?.querySelector<HTMLElement>('[data-testid="details-title"]')?.focus({ preventScroll: true });
+});
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -39,27 +45,80 @@ const statusTone = computed(() =>
   props.item.daysUntilDue < 0 ? "overdue" : props.item.daysUntilDue <= 7 ? "soon" : "later"
 );
 
-// BUB-45: notes. The saved notes start with a "Repeats: ..." line and a "How to:" heading;
-// the repeat schedule is already shown above, so the notes show the how-to steps.
-const noteLines = computed(() => {
+// BUB-45: notes.
+type NoteLine = { text: string; number: number | null };
+type NoteBlock = { kind: "steps"; start: number; items: string[] } | { kind: "text"; text: string };
+
+// The saved notes usually start with a "Repeats: ..." line. The repeat schedule is already
+// shown above, so that line is hidden only when it says nothing more than the schedule.
+// Extra information on it, such as "(fall, before the first hard freeze)", stays visible.
+function schedulePhrases(every: number, unit: string): string[] {
+  const phrases = [every === 1 ? `every ${unit.replace(/s$/, "")}` : `every ${every} ${unit}`];
+  if (unit === "days") {
+    if (every === 1) phrases.push("daily");
+  } else if (unit === "weeks") {
+    if (every === 1) phrases.push("weekly");
+  } else if (unit === "months") {
+    if (every === 1) phrases.push("monthly");
+    if (every % 12 === 0) {
+      const years = every / 12;
+      phrases.push(years === 1 ? "yearly" : `every ${years} years`, years === 1 ? "every year" : `every ${years} years`);
+    }
+  }
+  return phrases;
+}
+
+function isRedundantScheduleLine(line: string): boolean {
+  const m = /^Repeats:\s*(.*?)\.?$/i.exec(line);
+  if (!m) return false;
+  const said = m[1].trim().toLowerCase();
+  const { every, unit } = props.item.repeat;
+  return schedulePhrases(every, unit).some((p) => p.toLowerCase() === said);
+}
+
+const noteLines = computed<NoteLine[]>(() => {
   const raw = (props.item.notes ?? "").trim();
-  if (!raw) return [] as { text: string; numbered: boolean }[];
-  return raw
+  if (!raw) return [];
+  const lines = raw
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l && !/^Repeats:/i.test(l) && !/^How to:?$/i.test(l))
+    .filter((l) => l);
+  if (lines.length > 0 && isRedundantScheduleLine(lines[0])) lines.shift();
+  return lines
+    .filter((l) => !/^How to:?$/i.test(l))
     .map((l) => {
-      const m = /^\d+\.\s*(.*)$/.exec(l);
-      return m ? { text: m[1], numbered: true } : { text: l, numbered: false };
+      const m = /^(\d+)\.\s*(.*)$/.exec(l);
+      return m ? { text: m[2], number: Number(m[1]) } : { text: l, number: null };
     });
 });
-const numberedNotes = computed(() => noteLines.value.length > 0 && noteLines.value.every((l) => l.numbered));
+
+// Consecutive numbered steps become their own numbered list, starting at their original
+// number; plain lines stay paragraphs, so mixed notes keep their step numbers.
+const noteBlocks = computed<NoteBlock[]>(() => {
+  const blocks: NoteBlock[] = [];
+  for (const line of noteLines.value) {
+    const last = blocks[blocks.length - 1];
+    if (line.number !== null) {
+      if (last && last.kind === "steps" && last.start + last.items.length === line.number) {
+        last.items.push(line.text);
+      } else {
+        blocks.push({ kind: "steps", start: line.number, items: [line.text] });
+      }
+    } else {
+      blocks.push({ kind: "text", text: line.text });
+    }
+  }
+  return blocks;
+});
 </script>
 
 <template>
   <section
+    ref="rootEl"
     class="cd-root full-screen"
     data-testid="chore-details"
+    aria-labelledby="cd-details-title"
+    tabindex="-1"
     :data-id="item.id"
     :style="{ background: BUBBLE_THEME.coolBackground, color: BUBBLE_THEME.textPrimary }"
   >
@@ -72,7 +131,7 @@ const numberedNotes = computed(() => noteLines.value.length > 0 && noteLines.val
 
       <div class="cd-detail">
         <div class="cd-pill" :class="`cd-pill-${statusTone}`" data-testid="details-status">{{ statusLabel }}</div>
-        <h2 class="cd-title" data-testid="details-title">{{ item.title }}</h2>
+        <h2 id="cd-details-title" class="cd-title" data-testid="details-title" tabindex="-1">{{ item.title }}</h2>
 
         <div class="cd-card">
           <div class="cd-row" data-testid="details-repeats">
@@ -95,11 +154,11 @@ const numberedNotes = computed(() => noteLines.value.length > 0 && noteLines.val
         <template v-if="noteLines.length > 0">
           <div class="cd-section-label">Notes / how-to</div>
           <div class="cd-notes" data-testid="details-notes">
-            <ol v-if="numberedNotes">
-              <li v-for="(line, i) in noteLines" :key="i">{{ line.text }}</li>
-            </ol>
-            <template v-else>
-              <p v-for="(line, i) in noteLines" :key="i">{{ line.text }}</p>
+            <template v-for="(block, i) in noteBlocks" :key="i">
+              <ol v-if="block.kind === 'steps'" :start="block.start">
+                <li v-for="(step, j) in block.items" :key="j">{{ step }}</li>
+              </ol>
+              <p v-else>{{ block.text }}</p>
             </template>
           </div>
         </template>
@@ -114,7 +173,6 @@ const numberedNotes = computed(() => noteLines.value.length > 0 && noteLines.val
   inset: 0;
   overflow-y: auto;
   width: 100%;
-  min-height: 100vh;
   z-index: 20;
   font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -168,6 +226,10 @@ const numberedNotes = computed(() => noteLines.value.length > 0 && noteLines.val
   color: #224468;
   border: 1px solid #cfe0f2;
 }
+.cd-root:focus,
+.cd-title:focus {
+  outline: none;
+}
 .cd-title {
   font-size: 29px;
   line-height: 1.1;
@@ -215,6 +277,7 @@ const numberedNotes = computed(() => noteLines.value.length > 0 && noteLines.val
   margin: 18px 2px 8px;
 }
 .cd-notes {
+  overflow-wrap: anywhere;
   background: #ffffff;
   border: 1px solid #d5e2f1;
   border-radius: 20px;
@@ -227,8 +290,10 @@ const numberedNotes = computed(() => noteLines.value.length > 0 && noteLines.val
   line-height: 1.4;
   color: #1c3d63;
 }
-.cd-notes li + li,
-.cd-notes p + p {
+.cd-notes li + li {
+  margin-top: 7px;
+}
+.cd-notes > * + * {
   margin-top: 7px;
 }
 .cd-notes p {

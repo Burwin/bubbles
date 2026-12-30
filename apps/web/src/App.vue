@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { scoreItems } from "@bubbles/core";
 import {
   homeMaintenanceAdapter,
@@ -32,6 +32,30 @@ const authError = ref<string | null>(null);
 const chores = ref<HomeMaintenanceChore[]>([]);
 const googleBtnEl = ref<HTMLElement | null>(null);
 const selectedId = ref<string | null>(null);
+// Where the main view was scrolled, and which chore opened the details, so going back
+// returns to the same place and puts focus back on that chore.
+let returnScrollY = 0;
+let returnFocusId: string | null = null;
+
+function openDetails(id: string) {
+  returnScrollY = window.scrollY;
+  returnFocusId = id;
+  selectedId.value = id;
+}
+
+async function closeDetails() {
+  const id = returnFocusId;
+  const y = returnScrollY;
+  selectedId.value = null;
+  await nextTick();
+  if (id) {
+    const origin = document.querySelector<HTMLElement>(
+      `[data-testid="bubble"][data-id="${id.replace(/["\\]/g, "\\$&")}"], [data-testid="list-item"][data-id="${id.replace(/["\\]/g, "\\$&")}"]`
+    );
+    origin?.focus({ preventScroll: true });
+  }
+  window.scrollTo(0, y);
+}
 const selectedItem = computed(() => weightedItems.value.find((item) => item.id === selectedId.value) ?? null);
 
 const weightedItems = computed(() => {
@@ -172,7 +196,7 @@ onMounted(async () => {
       <p v-if="authError" class="error-box" role="alert">{{ authError }}</p>
     </div>
 
-    <ChoreDetails v-else-if="selectedItem" :item="selectedItem" @back="selectedId = null" />
+    <ChoreDetails v-else-if="selectedItem" :item="selectedItem" @back="closeDetails" />
 
     <div v-else class="app-screen" data-testid="main-screen">
       <header class="head">
@@ -192,7 +216,7 @@ onMounted(async () => {
         </button>
       </header>
 
-      <BubbleView :items="weightedItems" :width="375" :height="540" @select="selectedId = $event" />
+      <BubbleView :items="weightedItems" :width="375" :height="540" @select="openDetails" />
     </div>
   </main>
 </template>
