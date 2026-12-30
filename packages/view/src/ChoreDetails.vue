@@ -4,12 +4,22 @@ import type { WeightedItem } from "@bubbles/core";
 import { BUBBLE_THEME, formatDueLabel } from "./index";
 
 // H-350: full-screen details for one chore (BUB-43 to BUB-48).
-const props = defineProps<{ item: WeightedItem }>();
-const emit = defineEmits<{ back: [] }>();
+const props = defineProps<{
+  item: WeightedItem;
+  editableNotes?: boolean;
+  returnToNotes?: boolean;
+  initialScrollTop?: number;
+}>();
+const emit = defineEmits<{ back: []; editNotes: [scrollTop: number] }>();
 
 // Move focus into the details when they open, so keyboard and screen reader users land here.
 const rootEl = ref<HTMLElement | null>(null);
 onMounted(() => {
+  if (props.returnToNotes) {
+    if (rootEl.value) rootEl.value.scrollTop = props.initialScrollTop ?? 0;
+    rootEl.value?.querySelector<HTMLElement>('[data-testid="edit-notes"]')?.focus({ preventScroll: true });
+    return;
+  }
   rootEl.value?.querySelector<HTMLElement>('[data-testid="details-title"]')?.focus({ preventScroll: true });
 });
 
@@ -151,9 +161,21 @@ const noteBlocks = computed<NoteBlock[]>(() => {
           </div>
         </div>
 
-        <template v-if="noteLines.length > 0">
-          <div class="cd-section-label">Notes / how-to</div>
-          <div class="cd-notes" data-testid="details-notes">
+        <template v-if="noteLines.length > 0 || editableNotes">
+          <div class="cd-section-label" :class="{ 'cd-notes-heading': editableNotes }">
+            <span>Notes / how-to</span>
+            <!-- BUB-67: edit this chore's notes -->
+            <button
+              v-if="editableNotes"
+              type="button"
+              class="cd-edit-notes"
+              data-testid="edit-notes"
+              @click="emit('editNotes', rootEl?.scrollTop ?? 0)"
+            >
+              Edit notes
+            </button>
+          </div>
+          <div v-if="noteLines.length > 0" class="cd-notes" data-testid="details-notes">
             <template v-for="(block, i) in noteBlocks" :key="i">
               <ol v-if="block.kind === 'steps'" :start="block.start">
                 <li v-for="(step, j) in block.items" :key="j">{{ step }}</li>
@@ -314,5 +336,23 @@ const noteBlocks = computed<NoteBlock[]>(() => {
   font-size: 15px;
   line-height: 1.4;
   color: #1c3d63;
+}
+.cd-notes-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cd-edit-notes {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #d5e2f1;
+  border-radius: 22px;
+  background: #ffffff;
+  color: #1b5ba3;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
 }
 </style>
