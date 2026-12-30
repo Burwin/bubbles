@@ -6,7 +6,7 @@ import {
   type HomeMaintenanceChore,
 } from "@bubbles/adapter-home-maintenance";
 import { BubbleView, BUBBLE_THEME, ChoreDetails } from "@bubbles/view";
-import AddChoreForm, { type NewChore } from "./AddChoreForm.vue";
+import AddChoreForm, { type ChoreEdit, type NewChore } from "./AddChoreForm.vue";
 import EditNotesForm from "./EditNotesForm.vue";
 
 declare global {
@@ -67,6 +67,7 @@ let returnFocusId: string | null = null;
 
 function openDetails(id: string) {
   returnToNotes.value = false;
+  returnToChoreEdit.value = false;
   returnScrollY = window.scrollY;
   returnFocusId = id;
   selectedId.value = id;
@@ -283,6 +284,7 @@ function openNotesEditor(scrollTop: number) {
 }
 
 function closeNotesEditor() {
+  returnToChoreEdit.value = false;
   returnToNotes.value = true;
   editingNotes.value = null;
   savingNotes.value = false;
@@ -341,6 +343,85 @@ watch(authenticated, (signedIn) => {
     editingNotes.value = null;
     savingNotes.value = false;
     notesError.value = null;
+  }
+}, { flush: "sync" });
+
+const editingChore = ref<(ChoreEdit & { id: string }) | null>(null);
+const savingEdit = ref(false);
+const editError = ref<string | null>(null);
+const returnToChoreEdit = ref(false);
+
+// BUB-74, BUB-75: edit the selected chore, starting from its saved title and repeat.
+function openChoreEditor(scrollTop: number) {
+  const chore = chores.value.find((c) => c.id === selectedId.value);
+  if (!chore) return;
+  notesScrollTop.value = scrollTop;
+  editError.value = null;
+  savingEdit.value = false;
+  editingChore.value = { id: chore.id, title: chore.title, repeat: { ...chore.repeat } };
+}
+
+function closeChoreEditor() {
+  returnToNotes.value = false;
+  returnToChoreEdit.value = true;
+  editingChore.value = null;
+  savingEdit.value = false;
+  editError.value = null;
+}
+
+// BUB-76: discard the unsaved title and repeat.
+function cancelChoreEditor() {
+  if (!savingEdit.value) closeChoreEditor();
+}
+
+// BUB-22, BUB-23: save only this chore's title and repeat.
+async function saveChoreEdit(changes: ChoreEdit) {
+  const session = editingChore.value;
+  if (!session || savingEdit.value) return;
+  savingEdit.value = true;
+  editError.value = null;
+  try {
+    const res = await fetch("/api/chores/" + encodeURIComponent(session.id), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ title: changes.title, repeat: changes.repeat }),
+    });
+    if (editingChore.value !== session) return;
+    if (res.status === 401) {
+      editingChore.value = null;
+      selectedId.value = null;
+      authenticated.value = false;
+      email.value = null;
+      chores.value = [];
+      setTimeout(initGoogleButton, 0);
+      return;
+    }
+    if (!res.ok) {
+      editError.value = "The chore could not be saved. Try again.";
+      return;
+    }
+    const data = (await res.json()) as { chore: HomeMaintenanceChore };
+    if (editingChore.value !== session) return;
+    const { title, repeat } = data.chore;
+    chores.value = chores.value.map((c) =>
+      c.id === session.id ? { ...c, title, repeat } : c
+    );
+    closeChoreEditor();
+  } catch {
+    if (editingChore.value === session) {
+      editError.value = "The chore could not be saved. Try again.";
+    }
+  } finally {
+    if (editingChore.value === session) savingEdit.value = false;
+  }
+}
+
+watch(authenticated, (signedIn) => {
+  if (!signedIn) {
+    editingChore.value = null;
+    savingEdit.value = false;
+    editError.value = null;
   }
 }, { flush: "sync" });
 
@@ -442,14 +523,26 @@ onMounted(async () => {
       @cancel="cancelNotesEditor"
     />
 
+    <AddChoreForm
+      v-else-if="editingChore && selectedItem"
+      :editing="{ title: editingChore.title, repeat: editingChore.repeat }"
+      :saving="savingEdit"
+      :error="editError"
+      @edit="saveChoreEdit"
+      @cancel="cancelChoreEditor"
+    />
+
     <ChoreDetails
       v-else-if="selectedItem"
       :item="selectedItem"
       editable-notes
+      editable-chore
       :return-to-notes="returnToNotes"
+      :return-to-chore-edit="returnToChoreEdit"
       :initial-scroll-top="notesScrollTop"
       @back="closeDetails"
       @edit-notes="openNotesEditor"
+      @edit-chore="openChoreEditor"
     />
 
     <div v-else class="app-screen" data-testid="main-screen">

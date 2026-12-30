@@ -111,6 +111,10 @@ async function click(w: VueWrapper, text: string) {
 }
 
 
+async function stored(id = "furnace") {
+  return (await store.list()).find((c) => c.id === id);
+}
+
 function day(offset: number): string {
   const now = new Date();
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
@@ -180,12 +184,12 @@ describe("H-355 — editing a chore", () => {
     expect(w.get('[data-testid="main-screen"]').text()).not.toContain(original.title);
 
     const reopened = await openEditor();
-    expect(value(w, "chore-title")).toBe(expected.title);
-    expect(value(w, "repeat-every")).toBe(String(every));
-    expect(units(w)).toEqual([unitLabel]);
-    await click(w, "Cancel");
-    expect(w.get('[data-testid="details-next-due"]').text()).toContain(due);
-    expect(w.get('[data-testid="details-last-done"]').text()).toContain("Jan 31, 2027");
+    expect(value(reopened, "chore-title")).toBe(expected.title);
+    expect(value(reopened, "repeat-every")).toBe(String(every));
+    expect(units(reopened)).toEqual([unitLabel]);
+    await click(reopened, "Cancel");
+    expect(reopened.get('[data-testid="details-next-due"]').text()).toContain(due);
+    expect(reopened.get('[data-testid="details-last-done"]').text()).toContain("Jan 31, 2027");
   });
 
   it("BUB-18, BUB-23, BUB-26: after saving a new repeat, the details and main view show the updated chore", async () => {
@@ -224,16 +228,17 @@ describe("H-355 — editing a chore", () => {
     const chore: HomeMaintenanceChore = id === "furnace"
       ? { ...original, importance: 1, lastDoneDate: day(-10), repeat: { every: 20, unit: "days" } }
       : { ...other, firstDueDate: day(10), repeat: { every: 20, unit: "days" } };
+    await store.delete(id === "furnace" ? "empty" : "furnace");
     await store.save(chore);
     let w = await openApp();
     expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe("0.500");
     w = await openEditor(id);
-    await w.get('[data-testid="repeat-every"]').setValue(10);
+    await w.get('[data-testid="repeat-every"]').setValue(40);
     await click(w, "Save changes");
     await w.get('[data-testid="details-back"]').trigger("click");
     await settle();
-    // Done 10 days ago, or due in 10 days: one 10-day interval gives 100%.
-    expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe("1.000");
+    // Done 10 days ago, or due in 10 days, with a 40-day interval.
+    expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe(id === "furnace" ? "0.250" : "0.750");
   });
 
   it.each(["Cancel", "Escape"])("BUB-76, BUB-75: canceling an edit with %s keeps the chore as it was", async (how) => {
@@ -288,7 +293,9 @@ describe("H-355 — editing a chore", () => {
     await w.get('[data-testid="chore-title"]').setValue(c.title);
     await w.get('[data-testid="repeat-every"]').setValue(c.every);
     await w.get('[data-testid="repeat-unit-' + c.unit + '"]').trigger("click");
-    await click(w, "Save changes");
+    // Submit directly so the form's own checks also cover inputs the browser would stop.
+    await w.get('[data-testid="edit-chore-form"] form').trigger("submit");
+    await settle();
     expect(w.get('[role="alert"]').text()).toContain(c.message);
     expect(writes).toEqual([]);
     expect(await stored()).toEqual(original);

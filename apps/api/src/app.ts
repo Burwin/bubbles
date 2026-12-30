@@ -2,12 +2,18 @@ import crypto from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { SEED_CHORES, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
-import { isCalendarDate, isRepeatWithinLimit, isTitleWithinLimit, isValidRepeatCount } from "@bubbles/core";
+import { isCalendarDate, isRepeatWithinLimit, isTitleWithinLimit, isValidRepeatCount, type RepeatInterval } from "@bubbles/core";
 
 export const DEFAULT_OWNER_EMAIL = "burwin.harris@gmail.com";
 const SESSION_COOKIE = "bubbles_session";
 
+export interface ChoreEdit {
+  title: string;
+  repeat: RepeatInterval;
+}
+
 export interface ChoreStore {
+  editChore(id: string, changes: ChoreEdit): Promise<HomeMaintenanceChore | null>;
   list(): Promise<HomeMaintenanceChore[]>;
   save(chore: HomeMaintenanceChore): Promise<HomeMaintenanceChore>;
   updateNotes(id: string, notes: string): Promise<HomeMaintenanceChore | null>;
@@ -85,6 +91,14 @@ export class MemoryChoreStore implements ChoreStore {
     const current = this.chores.get(id);
     if (!current) return null;
     const updated = { ...current, notes };
+    this.chores.set(id, updated);
+    return structuredClone(updated);
+  }
+
+  async editChore(id: string, changes: ChoreEdit): Promise<HomeMaintenanceChore | null> {
+    const current = this.chores.get(id);
+    if (!current) return null;
+    const updated = { ...current, title: changes.title, repeat: { every: changes.repeat.every, unit: changes.repeat.unit } };
     this.chores.set(id, updated);
     return structuredClone(updated);
   }
@@ -323,6 +337,38 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const saved = id ? await store.markDone(id, lastDoneDate) : null;
+    if (!saved) {
+      res.status(404).json({ error: "Chore not found." });
+      return;
+    }
+    res.json({ chore: saved });
+  });
+
+  // BUB-3, BUB-4, BUB-22, BUB-23, BUB-65, BUB-66: change only the title and repeat.
+  app.patch("/api/chores/:id", requireOwner, async (req, res) => {
+    const id = String(req.params.id || "").trim();
+    const body = req.body;
+    const title = body?.title;
+    const repeat = body?.repeat;
+    if (
+      !body ||
+      typeof title !== "string" ||
+      !title.trim() ||
+      !isTitleWithinLimit(title) ||
+      !repeat ||
+      !isValidRepeatCount(repeat.every) ||
+      !["days", "weeks", "months"].includes(repeat.unit) ||
+      !isRepeatWithinLimit(repeat)
+    ) {
+      res.status(400).json({ error: "Invalid chore payload." });
+      return;
+    }
+    const saved = id
+      ? await store.editChore(id, {
+          title: title.trim(),
+          repeat: { every: repeat.every, unit: repeat.unit },
+        })
+      : null;
     if (!saved) {
       res.status(404).json({ error: "Chore not found." });
       return;
