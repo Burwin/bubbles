@@ -1,0 +1,28 @@
+{
+  "name": "bubbles",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Reusable bubble-weighted task view: core scoring, bubble view, and per-source adapters",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.3",
+    "@vue/test-utils": "^2.4.6",
+    "jsdom": "^26.0.0",
+    "supertest": "^7.1.0",
+    "@types/supertest": "^6.0.3",
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.14.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.4",
+    "vitest": "^3.1.1",
+    "vue-tsc": "^2.2.8"
+  }
+}
