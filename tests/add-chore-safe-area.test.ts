@@ -49,7 +49,7 @@ describe("add-chore screen in the installed app", () => {
         (r) => (r as CSSStyleRule).selectorText === ".fullscreen-form"
       ) as CSSStyleRule;
       expect(base.style.position).toBe("fixed");
-      expect(base.style.overflowY).toBe("auto");
+      expect(base.style.getPropertyValue("overflow-y")).toBe("auto");
     } finally {
       existing.remove();
       added.remove();
