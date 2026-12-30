@@ -32,20 +32,52 @@ export const NORMAL_IMPORTANCE = 1;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Date.UTC maps years 0–99 to 1900–1999; setUTCFullYear keeps the actual year.
+function utcDate(year: number, month: number, day: number): Date {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month, day);
+  return date;
+}
+
+export function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = utcDate(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+export function isValidRepeatCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+// BUB-65: 10 years is 3,650 days, 521 full weeks (3,647 days), or 120 months.
+export function isRepeatWithinLimit(repeat: RepeatInterval): boolean {
+  if (repeat.unit === "months") return repeat.every <= 120;
+  if (repeat.unit === "weeks") return repeat.every * 7 <= 3650;
+  return repeat.every <= 3650;
+}
+
+// BUB-66: count the saved title, treating each Unicode character as one.
+export function isTitleWithinLimit(title: string): boolean {
+  return Array.from(title.trim()).length <= 100;
+}
+
 export function parseIsoDate(input: Date | string): Date {
+  // A Date represents an instant: use the viewer's local calendar day.
   if (input instanceof Date) {
-    return new Date(Date.UTC(input.getUTCFullYear(), input.getUTCMonth(), input.getUTCDate()));
+    return utcDate(input.getFullYear(), input.getMonth(), input.getDate());
   }
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(input.trim());
   if (!match) {
     const parsed = new Date(input);
-    return new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate()));
+    return utcDate(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
   }
-  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return utcDate(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
 export function formatIsoDate(date: Date): string {
-  const y = date.getUTCFullYear();
+  const year = date.getUTCFullYear();
+  const y = year >= 0 ? String(year).padStart(4, "0") : String(year);
   const m = String(date.getUTCMonth() + 1).padStart(2, "0");
   const d = String(date.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
@@ -55,8 +87,8 @@ function addMonthsUtc(date: Date, months: number): Date {
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth() + months;
   const day = date.getUTCDate();
-  const target = new Date(Date.UTC(year, month, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  const target = utcDate(year, month, 1);
+  const lastDay = utcDate(target.getUTCFullYear(), target.getUTCMonth() + 1, 0).getUTCDate();
   target.setUTCDate(Math.min(day, lastDay));
   return target;
 }
@@ -114,7 +146,7 @@ export function scoreItems(items: BubbleItem[], now: Date | string): WeightedIte
   const nowDate = parseIsoDate(now);
   const scored: WeightedItem[] = items.map((item) => {
     const { due } = cycleBounds(item);
-    const weight = calculateWeight(item, nowDate);
+    const weight = calculateWeight(item, now);
     const daysUntilDue = Math.round((due.getTime() - nowDate.getTime()) / DAY_MS);
     return {
       ...item,

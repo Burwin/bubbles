@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { scoreItems } from "@bubbles/core";
 import {
   homeMaintenanceAdapter,
   type HomeMaintenanceChore,
 } from "@bubbles/adapter-home-maintenance";
 import { BubbleView, BUBBLE_THEME, ChoreDetails } from "@bubbles/view";
+import AddChoreForm, { type NewChore } from "./AddChoreForm.vue";
 
 declare global {
   interface Window {
@@ -31,6 +32,32 @@ const allowDevAuth = ref(false);
 const authError = ref<string | null>(null);
 const chores = ref<HomeMaintenanceChore[]>([]);
 const googleBtnEl = ref<HTMLElement | null>(null);
+interface AddChoreSession {
+  readonly id: string;
+}
+const addingChore = ref(false);
+const savingChore = ref(false);
+const addChoreError = ref<string | null>(null);
+const addChoreSession = ref<AddChoreSession | null>(null);
+const addButton = ref<HTMLButtonElement | null>(null);
+
+function openAddChore() {
+  if (addingChore.value) return;
+  // One ID for this form, so retrying a save cannot create a duplicate chore.
+  addChoreSession.value = { id: `chore-${crypto.randomUUID()}` };
+  savingChore.value = false;
+  addChoreError.value = null;
+  addingChore.value = true;
+}
+
+watch(addingChore, async (open) => {
+  if (open) return;
+  await nextTick();
+  if (!addingChore.value && authenticated.value) {
+    addButton.value?.focus();
+  }
+}, { flush: "post" });
+
 const selectedId = ref<string | null>(null);
 // Where the main view was scrolled, and which chore opened the details, so going back
 // returns to the same place and puts focus back on that chore.
@@ -106,6 +133,59 @@ async function devSignIn() {
   authenticated.value = true;
   email.value = user.email;
   await loadChores();
+}
+
+function mergeSavedChore(saved: HomeMaintenanceChore) {
+  const index = chores.value.findIndex((c) => c.id === saved.id);
+  if (index >= 0) {
+    chores.value = chores.value.map((c, i) => (i === index ? saved : c));
+  } else {
+    chores.value = [...chores.value, saved];
+  }
+}
+
+// H-348: save a new chore on the server (BUB-4), then show it on the main view.
+async function saveNewChore(chore: NewChore) {
+  const session = addChoreSession.value;
+  if (!session || !addingChore.value || savingChore.value) return;
+  const isCurrent = () => addingChore.value && addChoreSession.value === session;
+  savingChore.value = true;
+  addChoreError.value = null;
+  try {
+    const res = await fetch(`/api/chores/${encodeURIComponent(session.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ ...chore, lastDoneDate: null, notes: "" }),
+    });
+    if (res.status === 401) {
+      if (isCurrent()) {
+        addingChore.value = false;
+        authenticated.value = false;
+        email.value = null;
+        chores.value = [];
+        setTimeout(initGoogleButton, 0);
+      }
+      return;
+    }
+    if (!res.ok) {
+      if (isCurrent()) addChoreError.value = "The chore could not be saved. Try again.";
+      return;
+    }
+    const data = (await res.json()) as { chore: HomeMaintenanceChore };
+    mergeSavedChore(data.chore);
+    if (isCurrent()) addingChore.value = false;
+  } catch {
+    if (isCurrent()) addChoreError.value = "The chore could not be saved. Try again.";
+  } finally {
+    if (addChoreSession.value === session) savingChore.value = false;
+  }
+}
+
+function cancelAddChore() {
+  if (savingChore.value) return;
+  addingChore.value = false;
+  addChoreError.value = null;
 }
 
 async function signOut() {
@@ -196,6 +276,15 @@ onMounted(async () => {
       <p v-if="authError" class="error-box" role="alert">{{ authError }}</p>
     </div>
 
+    <AddChoreForm
+      v-else-if="addingChore"
+      :key="addChoreSession?.id"
+      :saving="savingChore"
+      :error="addChoreError"
+      @save="saveNewChore"
+      @cancel="cancelAddChore"
+    />
+
     <ChoreDetails v-else-if="selectedItem" :item="selectedItem" @back="closeDetails" />
 
     <div v-else class="app-screen" data-testid="main-screen">
@@ -210,10 +299,23 @@ onMounted(async () => {
             bubbles
           </div>
           <h1>Home maintenance</h1>
+          <button type="button" class="signout-btn" @click="signOut" title="Sign out">
+            Sign out
+          </button>
         </div>
-        <button type="button" class="signout-btn" @click="signOut" title="Sign out">
-          Sign out
-        </button>
+        <div class="head-actions">
+          <button
+            type="button"
+            class="add-btn"
+            data-testid="add-chore-button"
+            aria-label="Add a chore"
+            title="Add a chore"
+            ref="addButton"
+            @click="openAddChore"
+          >
+            +
+          </button>
+        </div>
       </header>
 
       <BubbleView :items="weightedItems" :width="375" :height="540" @select="openDetails" />
@@ -253,9 +355,10 @@ body {
 }
 .head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  padding: 20px 20px 8px;
+  gap: 8px;
+  padding: 20px 16px 8px;
 }
 .brand {
   display: flex;
@@ -268,19 +371,46 @@ body {
   margin-bottom: 2px;
 }
 h1 {
+  white-space: nowrap;
   font-size: 26px;
   line-height: 1.12;
   font-weight: 800;
   letter-spacing: -0.03em;
   color: #122c4a;
 }
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.add-btn {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: #1b5ba3;
+  color: #fff;
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 5px 14px #1b5ba330;
+  cursor: pointer;
+}
 .signout-btn {
+  margin-top: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  white-space: nowrap;
   border: 1px solid #c9dbf0;
   background: rgba(255, 255, 255, 0.8);
   color: #1b5ba3;
   font-weight: 700;
   font-size: 12.5px;
-  padding: 7px 12px;
+  padding: 7px 10px;
   border-radius: 999px;
   cursor: pointer;
 }

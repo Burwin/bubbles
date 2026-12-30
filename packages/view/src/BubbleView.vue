@@ -374,8 +374,11 @@ function subFontSize(diameter: number): string {
   font-weight: 650;
   color: #122c4a;
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .bv-list-when {
+  flex: none;
   font-size: 12px;
   font-weight: 600;
   color: #45607d;
