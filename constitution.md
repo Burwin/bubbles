@@ -1,0 +1,112 @@
+# Constitution
+
+Stakeholder-level invariants for this repo. Rules are law once merged to
+`master`. Package under law: **bubbles**.
+
+## Conventions
+
+- Rules are immutable. Never edit the text of an existing rule.
+- IDs: short uppercase section prefix + sequential number. Never reused.
+- Retire with no successor: append `[CANCELLED]`. The line stays forever.
+- Replace: old rule gets `[REPLACED_BY: <new-id>]`, new rule gets
+  `[REPLACES: <old-id>]`. Bidirectional provenance.
+- Organize with Markdown headings. Prefix registry at top of file.
+- No extra metadata (dates, authors, reasons, confidence). Git history is
+  the record.
+- Scope: anything important enough that it must be true: user-observable
+  behavior, data safety, security, access to the owner's chores. Not internal
+  unit-test details.
+
+## Prefix registry
+
+| Prefix | Section |
+| --- | --- |
+| BUB | bubbles |
+
+## bubbles
+
+### Access and saving
+
+- BUB-1: The owner signs in to bubbles with Google.
+- BUB-2: Only the owner's account can see the owner's chores.
+- BUB-3: Only the owner's account can change the owner's chores.
+- BUB-4: The owner's chores are saved on the server that runs bubbles.
+- BUB-5: The owner's bubbles app runs on the owner's Google Cloud.
+- BUB-6: The owner can install bubbles as an app on their phone.
+
+### Reuse
+
+- BUB-7: bubbles is open source.
+- BUB-8: Other apps can reuse the part of bubbles that works out how heavy each item is.
+- BUB-9: Other apps can reuse the bubble view.
+- BUB-10: bubbles can show items from different sources.
+- BUB-11: Each source receives the actions the viewer takes on its own items.
+
+### Adding, editing, and repeating chores
+
+- BUB-12: The owner can add a chore from the main view.
+- BUB-13: Adding a chore opens a full-screen form.
+- BUB-14: Each chore has a title.
+- BUB-15: The owner can set a chore to repeat every chosen number of days, weeks, or months.
+- BUB-16: When adding a chore, the form asks when the chore should first be due.
+- BUB-17: A new chore is first due on the date the owner chose.
+- BUB-18: After a chore that repeats every chosen number of days, weeks, or months is marked done, its next due date is one interval after the day it was actually done.
+- BUB-19: A chore can repeat at a fixed time of year that the owner chooses.
+- BUB-20: After a fixed-time-of-year chore is marked done, it is next due at that same fixed time the following year.
+- BUB-21: The owner can add optional notes to a chore.
+- BUB-22: The owner can edit a chore's title.
+- BUB-23: The owner can edit how a chore repeats.
+- BUB-24: The owner can edit a chore's notes.
+- BUB-25: Editing a chore opens a full-screen form.
+
+### Weight and importance
+
+- BUB-26: The weight of a chore that repeats every chosen number of days, weeks, or months comes from the time passed since it was last done, divided by the chore's interval, then multiplied by its importance.
+- BUB-27: A chore of normal importance weighs 100% on its due date.
+- BUB-28: A chore of normal importance weighs 200% when it is overdue by one full interval.
+- BUB-29: The owner can choose an optional importance for each chore.
+- BUB-30: A chore with no chosen importance has normal importance.
+- BUB-31: The owner can edit a chore's importance.
+- BUB-32: Chores have no promise flag.
+- BUB-33: Chores have no priority flag.
+- BUB-62: Until a chore is first done, its weight is the share of time passed in the one full interval ending on its first due date, multiplied by its importance.
+
+### Main view
+
+- BUB-34: The main view shows chores as bubbles.
+- BUB-35: Each bubble shows its chore's title.
+- BUB-36: The main view shows up to 10 chores as bubbles, starting with the heaviest.
+- BUB-37: The main view shows fewer than 10 bubbles when larger bubbles crowd out the rest.
+- BUB-38: Chores that aren't shown as bubbles appear in a list.
+- BUB-39: The heaviest bubble sits in the center.
+- BUB-40: The other bubbles are packed around the center.
+- BUB-41: A bubble's width compared with another bubble's width matches the ratio of their weights.
+
+### Details
+
+- BUB-42: Tapping a bubble opens that chore's details.
+- BUB-43: A chore's details open as a full screen.
+- BUB-44: A chore's details show its title.
+- BUB-45: A chore's details show its notes.
+- BUB-46: A chore's details show how often it repeats.
+- BUB-47: A chore's details show when it was last done.
+- BUB-48: A chore's details show when it is next due.
+
+### Marking done and undoing
+
+- BUB-49: Holding a bubble fills a progress ring around it over 1 second.
+- BUB-50: When the progress ring is full, the bubble pops.
+- BUB-51: Popping a bubble marks its chore done.
+- BUB-52: Letting go before the progress ring is full cancels the hold without marking the chore done.
+- BUB-53: When a chore is marked done, it leaves the bubbles and appears in the list.
+- BUB-54: After a bubble pops, the heaviest bubble moves to the center.
+- BUB-55: A chore that was marked done leaves the list and appears as a bubble again once its weight grows enough to show as a bubble.
+- BUB-56: Tapping Mark done in a chore's details marks the chore done with a single tap.
+- BUB-57: After a chore is marked done in any way, Undo shows for 6 seconds.
+- BUB-58: Tapping Undo puts the chore back as it was before it was marked done.
+
+### Appearance
+
+- BUB-59: bubbles uses blue as its main color.
+- BUB-60: bubbles has a cool background.
+- BUB-61: Bubbles are a deeper shade of blue the closer their chores are to being due or the more overdue they are.
