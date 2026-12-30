@@ -112,12 +112,16 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-54: After a bubble pops, the heaviest bubble moves to the center.
 - BUB-55: A chore that was marked done leaves the list and appears as a bubble again once its weight grows enough to show as a bubble.
 - BUB-56: Tapping Mark done in a chore's details marks the chore done with a single tap.
-- BUB-57: After a chore is marked done in any way, Undo shows for 6 seconds.
-- BUB-58: Tapping Undo puts the chore back as it was before it was marked done.
+- BUB-57: After a chore is marked done in any way, Undo shows for 6 seconds. [REPLACED_BY: BUB-78]
+- BUB-58: Tapping Undo puts the chore back as it was before it was marked done. [REPLACED_BY: BUB-79]
 - BUB-70: Holding a chore in the list of chores that aren't shown as bubbles for 1 second marks that chore done.
 - BUB-71: Holding a chore in the list of chores that aren't shown as bubbles fills a progress ring beside it over 1 second.
 - BUB-72: Letting go of a chore in the list of chores that aren't shown as bubbles before 1 second leaves that chore unchanged.
 - BUB-73: Letting go after a hold doesn't open the chore's details.
+- BUB-77: Undo shows at the bottom of the main view.
+- BUB-78: When a chore is marked done in any way, Undo shows for 6 seconds or until a chore is marked done again. [REPLACES: BUB-57]
+- BUB-79: Tapping Undo restores when the chore was last done to what it was just before it was marked done. [REPLACES: BUB-58]
+- BUB-80: Undo keeps any other changes made to the chore after it was marked done.
 
 ### Appearance
 

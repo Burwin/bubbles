@@ -50,6 +50,19 @@ export class FirestoreChoreStore implements ChoreStore {
     });
   }
 
+  // BUB-79, BUB-80: put back only when the chore was last done.
+  async restoreLastDone(id: string, lastDoneDate: string | null): Promise<HomeMaintenanceChore | null> {
+    await this.ensureSeeded();
+    const ref = this.db.collection(this.collectionName).doc(id);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const current = snap.data() as HomeMaintenanceChore;
+      tx.update(ref, { lastDoneDate });
+      return { ...current, lastDoneDate };
+    });
+  }
+
   // BUB-22, BUB-23: preserve notes, completion date, and every other field.
   async editChore(id: string, changes: ChoreEdit): Promise<HomeMaintenanceChore | null> {
     await this.ensureSeeded();

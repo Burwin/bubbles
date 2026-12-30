@@ -220,8 +220,11 @@ async function markDone(id: string) {
   const previous = chore.lastDoneDate ?? null;
   const lastDoneDate = localToday();
   const session = doneSession;
+  if (undoing.value) return;
+  const completion = ++completionCount;
   savingDone.add(id);
   doneError.value = null;
+  undoError.value = null;
   setLastDone(id, lastDoneDate);
   const fail = () => {
     setLastDone(id, previous);
@@ -251,12 +254,102 @@ async function markDone(id: string) {
     const data = (await res.json()) as { chore: HomeMaintenanceChore };
     if (session !== doneSession || !authenticated.value) return;
     setLastDone(id, data.chore.lastDoneDate);
+    // BUB-78: a saved completion ends the Undo for the previous one, unless a later completion was already saved.
+    if (completion > latestSavedCompletion) {
+      latestSavedCompletion = completion;
+      offerUndo(id, previous);
+    }
   } catch {
     if (session === doneSession && authenticated.value) fail();
   } finally {
     savingDone.delete(id);
   }
 }
+
+const UNDO_MS = 6000;
+interface UndoOffer {
+  id: string;
+  previousLastDone: string | null;
+  completion: number;
+}
+const undoOffer = ref<UndoOffer | null>(null);
+const undoError = ref<string | null>(null);
+const undoing = ref(false);
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
+let completionCount = 0;
+let latestSavedCompletion = 0;
+
+function clearUndo() {
+  if (undoTimer !== undefined) clearTimeout(undoTimer);
+  undoTimer = undefined;
+  undoOffer.value = null;
+}
+
+// BUB-78: Undo is offered for 6 seconds, counted from when the chore was marked done.
+function offerUndo(id: string, previousLastDone: string | null) {
+  clearUndo();
+  undoOffer.value = { id, previousLastDone, completion: completionCount };
+  undoTimer = setTimeout(clearUndo, UNDO_MS);
+}
+
+// BUB-77: Undo shows only at the bottom of the main view.
+const undoVisible = computed(
+  () =>
+    undoOffer.value !== null &&
+    authenticated.value &&
+    !loading.value &&
+    !addingChore.value &&
+    !selectedId.value &&
+    !editingNotes.value
+);
+
+// BUB-79, BUB-80: put back only when the chore was last done, keeping every other change.
+async function undoDone() {
+  const offer = undoOffer.value;
+  if (!offer || undoing.value) return;
+  const session = doneSession;
+  undoing.value = true;
+  undoError.value = null;
+  clearUndo();
+  try {
+    const res = await fetch("/api/chores/" + encodeURIComponent(offer.id) + "/undo", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ lastDoneDate: offer.previousLastDone }),
+    });
+    if (session !== doneSession || !authenticated.value) return;
+    if (res.status === 401) {
+      editingNotes.value = null;
+      authenticated.value = false;
+      email.value = null;
+      chores.value = [];
+      selectedId.value = null;
+      setTimeout(initGoogleButton, 0);
+      return;
+    }
+    if (!res.ok) {
+      undoError.value = "The chore could not be undone. It is still marked done.";
+      return;
+    }
+    const data = (await res.json()) as { chore: HomeMaintenanceChore };
+    if (session !== doneSession || !authenticated.value) return;
+    setLastDone(offer.id, data.chore.lastDoneDate ?? null);
+  } catch {
+    if (session === doneSession && authenticated.value) {
+      undoError.value = "The chore could not be undone. It is still marked done.";
+    }
+  } finally {
+    undoing.value = false;
+  }
+}
+
+watch(authenticated, (signedIn) => {
+  if (!signedIn) {
+    clearUndo();
+    undoError.value = null;
+  }
+}, { flush: "sync" });
 
 async function signOut() {
   await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
@@ -545,7 +638,7 @@ onMounted(async () => {
       @edit-chore="openChoreEditor"
     />
 
-    <div v-else class="app-screen" data-testid="main-screen">
+    <div v-else class="app-screen" :class="{ 'with-undo': undoVisible }" data-testid="main-screen">
       <header class="head">
         <div>
           <div class="brand">
@@ -579,7 +672,12 @@ onMounted(async () => {
       <BubbleView :items="weightedItems" :width="375" :height="540" @select="openDetails" @complete="markDone" />
     </div>
 
+    <div v-if="undoVisible" class="undo-toast" style="position: fixed; bottom: calc(22px + env(safe-area-inset-bottom, 0px))" data-undo-toast data-testid="undo-toast" role="status">
+      <span>Done</span>
+      <button type="button" class="undo-btn" data-testid="undo-button" :disabled="undoing" @click="undoDone">Undo</button>
+    </div>
     <p v-if="doneError && authenticated" class="done-error" role="alert">{{ doneError }}</p>
+    <p v-else-if="undoError && authenticated" class="done-error" role="alert">{{ undoError }}</p>
   </main>
 </template>
 
@@ -721,6 +819,44 @@ h1 {
   font-size: 14.5px;
   font-weight: 700;
   cursor: pointer;
+}
+.app-screen.with-undo {
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+.undo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  height: 48px;
+  min-width: 210px;
+  max-width: calc(100vw - 32px);
+  border-radius: 30px;
+  background: #12365f;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 8px 0 20px;
+  font-size: 15px;
+  font-weight: 750;
+  box-shadow: 0 9px 24px #12365f40;
+  z-index: 20;
+}
+.undo-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: #c5ddf7;
+  font: inherit;
+  font-weight: 800;
+  padding: 0 12px;
+  cursor: pointer;
+}
+.undo-btn:disabled {
+  opacity: 0.6;
 }
 .done-error {
   position: fixed;
