@@ -173,9 +173,23 @@ const noteBlocks = computed<NoteBlock[]>(() => {
   inset: 0;
   overflow-y: auto;
   width: 100%;
+  box-sizing: border-box;
   z-index: 20;
   font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+/* The fixed screen ignores the padding on #app, so apply the same insets here. */
+@media (display-mode: standalone) {
+  .cd-root.full-screen {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    scroll-padding-top: env(safe-area-inset-top, 0px);
+    scroll-padding-right: env(safe-area-inset-right, 0px);
+    scroll-padding-bottom: env(safe-area-inset-bottom, 0px);
+    scroll-padding-left: env(safe-area-inset-left, 0px);
+  }
 }
 .cd-screen {
   width: 100%;
