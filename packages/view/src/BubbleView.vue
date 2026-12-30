@@ -17,6 +17,111 @@ const props = withDefaults(
   }
 );
 
+// H-350, BUB-42: a quick tap on a bubble (or a chore in the list) selects it.
+// A press held longer than a quick tap is not a tap, so a later hold-to-pop
+// gesture can use longer presses without opening the details.
+//
+// Bubbles and list rows are native buttons, so activation arrives as a click:
+// after a pointer tap, or on its own from the keyboard or assistive technology.
+// A click that follows a pointer press opens the details only when that press
+// was a quick tap; a click with no pointer press opens them directly.
+const emit = defineEmits<{ select: [id: string] }>();
+const QUICK_TAP_MAX_MS = 500;
+const TAP_MOVE_TOLERANCE_PX = 12;
+
+type Press = {
+  id: string;
+  pointerId: number;
+  at: number;
+  x: number;
+  y: number;
+  moved: boolean;
+};
+let press: Press | null = null;
+// Result of the last pointer press, read by the click that follows it. A touch click can
+// arrive after a timer would already have run, so the result stays until the next press or click.
+let finishedPress: { id: string; tap: boolean } | null = null;
+
+function setFinished(result: { id: string; tap: boolean } | null) {
+  finishedPress = result;
+}
+
+function samePointer(e: PointerEvent, pointerId: number): boolean {
+  return e.pointerId === undefined || pointerId === undefined || e.pointerId === pointerId;
+}
+
+function onPressStart(id: string, e: PointerEvent) {
+  // Only the main button of the primary pointer starts a press.
+  if (typeof e.button === "number" && e.button !== 0) return;
+  if (e.isPrimary === false) {
+    // A secondary pointer (a second finger) never opens details, even if a click follows it.
+    if (!press) setFinished({ id, tap: false });
+    return;
+  }
+  if (press && !samePointer(e, press.pointerId)) return;
+  setFinished(null);
+  press = {
+    id,
+    pointerId: e.pointerId,
+    at: performance.now(),
+    x: e.clientX,
+    y: e.clientY,
+    moved: false,
+  };
+  const target = e.currentTarget as Element & { setPointerCapture?: (id: number) => void };
+  if (typeof e.pointerId === "number" && typeof target?.setPointerCapture === "function") {
+    try {
+      target.setPointerCapture(e.pointerId);
+    } catch {
+      // Capture is optional; touch already has it implicitly.
+    }
+  }
+}
+
+function onPressMove(e: PointerEvent) {
+  if (!press || !samePointer(e, press.pointerId)) return;
+  if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_MOVE_TOLERANCE_PX) {
+    // Once the pointer has moved past the tolerance, returning to the start does not undo it.
+    press.moved = true;
+  }
+}
+
+function onPressEnd(id: string, e: PointerEvent) {
+  if (!press || !samePointer(e, press.pointerId)) return;
+  const started = press;
+  press = null;
+  const held = performance.now() - started.at;
+  const moved = started.moved || Math.hypot(e.clientX - started.x, e.clientY - started.y) > TAP_MOVE_TOLERANCE_PX;
+  setFinished({ id, tap: started.id === id && held <= QUICK_TAP_MAX_MS && !moved });
+}
+
+function onPressCancel(e: PointerEvent) {
+  if (press && !samePointer(e, press.pointerId)) return;
+  const id = press?.id ?? "";
+  press = null;
+  setFinished({ id, tap: false });
+}
+
+function onKeyboardActivate(id: string, e: KeyboardEvent) {
+  // Enter or Space on a focused button activates it from the keyboard.
+  if (e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault();
+  setFinished(null);
+  emit("select", id);
+}
+
+function onClick(id: string, e: MouseEvent) {
+  const finished = finishedPress;
+  setFinished(null);
+  // A click from a pointer has detail >= 1. A click with detail 0 and no pointer press
+  // comes from assistive technology.
+  if (e.detail === 0) {
+    emit("select", id);
+    return;
+  }
+  if (finished && finished.tap && finished.id === id) emit("select", id);
+}
+
 const packed = computed(() =>
   packBubbles(props.items, {
     width: props.width,
@@ -44,14 +149,21 @@ function subFontSize(diameter: number): string {
       data-testid="bubble-canvas"
       :style="{ width: `${width}px`, height: `${height}px` }"
     >
-      <div
+      <button
         v-for="b in packed.bubbles"
+        type="button"
         :key="b.item.id"
         data-testid="bubble"
         :data-id="b.item.id"
         :data-center="b.isCenter ? 'true' : 'false'"
         :data-weight="b.item.weight.toFixed(3)"
         class="bv-bubble"
+        @pointerdown="onPressStart(b.item.id, $event)"
+        @pointermove="onPressMove"
+        @pointerup="onPressEnd(b.item.id, $event)"
+        @pointercancel="onPressCancel"
+        @click="onClick(b.item.id, $event)"
+        @keydown="onKeyboardActivate(b.item.id, $event)"
         :class="{ 'bv-center': b.isCenter }"
         :style="{
           left: `${(b.cx - b.diameter / 2).toFixed(2)}px`,
@@ -77,7 +189,7 @@ function subFontSize(diameter: number): string {
             {{ formatDueLabel(b.item.daysUntilDue) }}
           </div>
         </div>
-      </div>
+      </button>
     </div>
 
     <div class="bv-legend">
@@ -89,18 +201,26 @@ function subFontSize(diameter: number): string {
     <div v-if="packed.listItems.length > 0" class="bv-list" data-testid="overflow-list">
       <div class="bv-list-head">More chores ({{ packed.listItems.length }})</div>
       <ul>
-        <li
-          v-for="item in packed.listItems"
-          :key="item.id"
-          data-testid="list-item"
-          class="bv-list-row"
-        >
-          <span
-            class="bv-list-dot"
-            :style="{ background: getBubbleTone(item.weight).background }"
-          ></span>
-          <span class="bv-list-title">{{ item.title }}</span>
-          <span class="bv-list-when">{{ formatDueLabel(item.daysUntilDue) }}</span>
+        <li v-for="item in packed.listItems" :key="item.id" class="bv-list-item">
+          <button
+            type="button"
+            data-testid="list-item"
+            :data-id="item.id"
+            class="bv-list-row"
+            @pointerdown="onPressStart(item.id, $event)"
+            @pointermove="onPressMove"
+            @pointerup="onPressEnd(item.id, $event)"
+            @pointercancel="onPressCancel"
+            @click="onClick(item.id, $event)"
+            @keydown="onKeyboardActivate(item.id, $event)"
+          >
+            <span
+              class="bv-list-dot"
+              :style="{ background: getBubbleTone(item.weight).background }"
+            ></span>
+            <span class="bv-list-title">{{ item.title }}</span>
+            <span class="bv-list-when">{{ formatDueLabel(item.daysUntilDue) }}</span>
+          </button>
         </li>
       </ul>
     </div>
@@ -121,6 +241,17 @@ function subFontSize(diameter: number): string {
   overflow: hidden;
 }
 .bv-bubble {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   position: absolute;
   border-radius: 50%;
   display: flex;
@@ -206,16 +337,31 @@ function subFontSize(diameter: number): string {
   border-radius: 18px;
   overflow: hidden;
 }
+.bv-list-item {
+  border-bottom: 1px solid #e6eef7;
+}
+.bv-list-item:last-child {
+  border-bottom: none;
+}
 .bv-list-row {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  border-bottom: 1px solid #e6eef7;
   font-size: 14px;
-}
-.bv-list-row:last-child {
-  border-bottom: none;
 }
 .bv-list-dot {
   width: 10px;

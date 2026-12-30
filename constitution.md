@@ -93,6 +93,8 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-46: A chore's details show how often it repeats.
 - BUB-47: A chore's details show when it was last done.
 - BUB-48: A chore's details show when it is next due.
+- BUB-63: Tapping a chore in the list of chores that aren't shown as bubbles opens that chore's details.
+- BUB-64: A chore's details have an 'All bubbles' link that goes back to the main view.
 
 ### Marking done and undoing
 

@@ -5,7 +5,7 @@ import {
   homeMaintenanceAdapter,
   type HomeMaintenanceChore,
 } from "@bubbles/adapter-home-maintenance";
-import { BubbleView, BUBBLE_THEME } from "@bubbles/view";
+import { BubbleView, BUBBLE_THEME, ChoreDetails } from "@bubbles/view";
 import AddChoreForm, { type NewChore } from "./AddChoreForm.vue";
 
 declare global {
@@ -57,6 +57,33 @@ watch(addingChore, async (open) => {
     addButton.value?.focus();
   }
 }, { flush: "post" });
+
+const selectedId = ref<string | null>(null);
+// Where the main view was scrolled, and which chore opened the details, so going back
+// returns to the same place and puts focus back on that chore.
+let returnScrollY = 0;
+let returnFocusId: string | null = null;
+
+function openDetails(id: string) {
+  returnScrollY = window.scrollY;
+  returnFocusId = id;
+  selectedId.value = id;
+}
+
+async function closeDetails() {
+  const id = returnFocusId;
+  const y = returnScrollY;
+  selectedId.value = null;
+  await nextTick();
+  if (id) {
+    const origin = document.querySelector<HTMLElement>(
+      `[data-testid="bubble"][data-id="${id.replace(/["\\]/g, "\\$&")}"], [data-testid="list-item"][data-id="${id.replace(/["\\]/g, "\\$&")}"]`
+    );
+    origin?.focus({ preventScroll: true });
+  }
+  window.scrollTo(0, y);
+}
+const selectedItem = computed(() => weightedItems.value.find((item) => item.id === selectedId.value) ?? null);
 
 const weightedItems = computed(() => {
   const items = homeMaintenanceAdapter.toBubbleItems(chores.value);
@@ -166,6 +193,7 @@ async function signOut() {
   authenticated.value = false;
   email.value = null;
   chores.value = [];
+  selectedId.value = null;
   setTimeout(initGoogleButton, 50);
 }
 
@@ -257,6 +285,8 @@ onMounted(async () => {
       @cancel="cancelAddChore"
     />
 
+    <ChoreDetails v-else-if="selectedItem" :item="selectedItem" @back="closeDetails" />
+
     <div v-else class="app-screen" data-testid="main-screen">
       <header class="head">
         <div>
@@ -288,7 +318,7 @@ onMounted(async () => {
         </div>
       </header>
 
-      <BubbleView :items="weightedItems" :width="375" :height="540" />
+      <BubbleView :items="weightedItems" :width="375" :height="540" @select="openDetails" />
     </div>
   </main>
 </template>
