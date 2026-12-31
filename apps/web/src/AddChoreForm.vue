@@ -79,8 +79,8 @@ function onKindKeydown(event: KeyboardEvent) {
   event.preventDefault();
   const fixed = event.key === "Home" ? false : event.key === "End" ? true : !yearly.value;
   chooseKind(fixed);
-  const group = event.currentTarget as HTMLElement;
-  group.querySelectorAll<HTMLButtonElement>('[role="radio"]')[fixed ? 1 : 0]?.focus();
+  const group = (event.currentTarget as HTMLElement).parentElement;
+  group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[fixed ? 1 : 0]?.focus();
 }
 // BUB-29, BUB-30, BUB-82 to BUB-87
 const importanceChoices: { value: ChoreImportance; label: string }[] = [

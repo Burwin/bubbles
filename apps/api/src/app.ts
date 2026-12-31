@@ -57,7 +57,9 @@ function todayUtc(): string {
 // BUB-51, BUB-94: record the day done; a fixed-time-of-year chore also moves to its next due date,
 // remembering the due date it replaced so Undo can put it back.
 export function completionChanges(current: HomeMaintenanceChore, lastDoneDate: string): Partial<HomeMaintenanceChore> {
-  if (!isFixedYearRepeat(current.repeat)) return { lastDoneDate };
+  if (!isFixedYearRepeat(current.repeat)) {
+    return current.dueBeforeDone ? { lastDoneDate, dueBeforeDone: null } : { lastDoneDate };
+  }
   return {
     lastDoneDate,
     scheduledDueDate: nextFixedDueAfterDone(current.repeat, lastDoneDate, fixedScheduledDue(current)),
@@ -86,6 +88,10 @@ export function editChanges(current: HomeMaintenanceChore, changes: ChoreEdit): 
     ...(changes.importance !== undefined ? { importance: changes.importance } : {}),
   };
   const next = changes.repeat;
+  // BUB-80: a changed schedule replaces the due date, so a later Undo must keep the edit.
+  if (current.dueBeforeDone && !sameRepeat(current.repeat, next)) {
+    update.dueBeforeDone = null;
+  }
   if (isFixedYearRepeat(next)) {
     const wasSame = isFixedYearRepeat(current.repeat) && sameRepeat(current.repeat, next);
     if (!wasSame) {

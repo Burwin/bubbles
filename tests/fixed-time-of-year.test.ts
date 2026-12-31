@@ -171,14 +171,6 @@ async function holdDone(w: VueWrapper, id: string) {
   await settle();
 }
 
-async function backToMain(w: VueWrapper) {
-  const back = w.find('[data-testid="all-bubbles"]');
-  if (back.exists()) {
-    await back.trigger("click");
-    await settle();
-  }
-}
-
 describe("H-357 — choosing a fixed time of year", () => {
   it("BUB-88, BUB-19: when adding a chore, the form lets the owner choose a month and day for it to repeat every year", async () => {
     const w = await openAdd();
@@ -436,5 +428,49 @@ describe("H-357 — details and saving", () => {
       .send({ title: "New yearly", repeat: { unit: "year", month: 2, day: 29 }, addedOn: "2027-03-01", firstDueDate: "2030-01-01" });
     expect(res.status).toBe(200);
     expect(res.body.chore.scheduledDueDate).toBe("2028-02-29");
+  });
+});
+
+describe("H-357 — review fixes", () => {
+  it("BUB-80: Undo keeps the due date from later edits even if the chore was changed back to its original time of year", async () => {
+    const patch = (path: string, body: object) => request(api).patch("/api/chores/hose" + path).set("Cookie", cookie).send(body);
+    expect((await patch("/done", { lastDoneDate: TODAY })).status).toBe(200);
+    expect((await stored("hose")).scheduledDueDate).toBe("2028-04-01");
+    expect((await patch("", { title: spring.title, repeat: { unit: "year", month: 5, day: 2 }, editedOn: TODAY })).status).toBe(200);
+    expect((await patch("", { title: spring.title, repeat: spring.repeat, editedOn: "2028-05-01" })).status).toBe(200);
+    expect((await stored("hose")).scheduledDueDate).toBe("2029-04-01");
+    expect((await patch("/undo", { lastDoneDate: null })).status).toBe(200);
+    const saved = await stored("hose");
+    expect(saved.lastDoneDate ?? null).toBeNull();
+    expect(saved.scheduledDueDate).toBe("2029-04-01");
+  });
+
+  it("BUB-80: undoing a later completion on an interval schedule leaves the newly chosen time of year as it is", async () => {
+    const patch = (path: string, body: object) => request(api).patch("/api/chores/hose" + path).set("Cookie", cookie).send(body);
+    expect((await patch("/done", { lastDoneDate: TODAY })).status).toBe(200);
+    expect((await patch("", { title: spring.title, repeat: { unit: "days", every: 3 }, editedOn: TODAY })).status).toBe(200);
+    expect((await patch("/done", { lastDoneDate: TODAY })).status).toBe(200);
+    expect((await patch("", { title: spring.title, repeat: spring.repeat, editedOn: "2028-05-01" })).status).toBe(200);
+    expect((await stored("hose")).scheduledDueDate).toBe("2029-04-01");
+    expect((await patch("/undo", { lastDoneDate: TODAY })).status).toBe(200);
+    expect((await stored("hose")).scheduledDueDate).toBe("2029-04-01");
+  });
+
+  it("BUB-88, BUB-89: arrow keys move between the two repeat choices and move focus with them", async () => {
+    for (const open of [openAdd, () => openEditor("hose")]) {
+      const w = await open();
+      const intervalChoice = () => w.get('[data-testid="repeat-kind-interval"]');
+      const yearChoice = () => w.get('[data-testid="repeat-kind-year"]');
+      await intervalChoice().trigger("click");
+      (intervalChoice().element as HTMLElement).focus();
+      await intervalChoice().trigger("keydown", { key: "ArrowRight" });
+      await settle();
+      expect(yearChoice().attributes("aria-checked")).toBe("true");
+      expect(document.activeElement).toBe(yearChoice().element);
+      await yearChoice().trigger("keydown", { key: "ArrowLeft" });
+      await settle();
+      expect(intervalChoice().attributes("aria-checked")).toBe("true");
+      expect(document.activeElement).toBe(intervalChoice().element);
+    }
   });
 });
