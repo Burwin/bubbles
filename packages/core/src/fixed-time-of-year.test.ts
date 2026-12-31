@@ -90,3 +90,13 @@ describe("H-357 — fixed time of year in scoring", () => {
     expect(scored.daysUntilDue).toBe(287);
   });
 });
+
+describe("H-357 — the year leading up to February 29", () => {
+  it("BUB-95, BUB-97: the year ending on February 29 starts on February 28 of the year before", () => {
+    const chore = yearly({ month: 2, day: 29, due: "2028-02-29" });
+    // February 28, 2027 to February 29, 2028 is 366 days; halfway is 183 days in.
+    expect(scoreItems([chore], "2027-02-28")[0].weight).toBeCloseTo(0, 6);
+    expect(scoreItems([chore], "2027-08-30")[0].weight).toBeCloseTo(183 / 366, 6);
+    expect(scoreItems([chore], "2028-02-29")[0].weight).toBeCloseTo(1, 6);
+  });
+});

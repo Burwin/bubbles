@@ -349,9 +349,10 @@ describe("H-357 — marking a fixed-time-of-year chore done", () => {
     await holdDone(w, "hose");
     const saved = await stored("hose");
     expect(saved.lastDoneDate).toBe(TODAY);
-    expect(saved.scheduledDueDate).toBe("2027-04-01");
+    // Done early, on December 30, 2026, before its April 1, 2027 due date.
+    expect(saved.scheduledDueDate).toBe("2028-04-01");
     const d = await openDetails("hose");
-    expect(d.get('[data-testid="details-next-due"]').text()).toContain("Apr 1, 2027");
+    expect(d.get('[data-testid="details-next-due"]').text()).toContain("Apr 1, 2028");
   });
 
   it("BUB-94: a fixed-time-of-year chore due later this coming year and done today is next due the year after", async () => {

@@ -5,12 +5,42 @@ export interface RepeatInterval {
   unit: RepeatUnit;
 }
 
+// BUB-19: a fixed time of year, as a month (1-12) and day.
+export interface FixedYearRepeat {
+  unit: "year";
+  month: number;
+  day: number;
+}
+
+export type ChoreRepeat = RepeatInterval | FixedYearRepeat;
+
+export function isFixedYearRepeat(repeat: unknown): repeat is FixedYearRepeat {
+  return !!repeat && typeof repeat === "object" && (repeat as { unit?: unknown }).unit === "year";
+}
+
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+// BUB-95: February 29 is a valid choice; it falls on February 28 in years without it.
+export function isValidFixedYearRepeat(repeat: unknown): repeat is FixedYearRepeat {
+  if (!isFixedYearRepeat(repeat)) return false;
+  const { month, day } = repeat;
+  if (!Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12 || day < 1) return false;
+  return day <= DAYS_IN_MONTH[month - 1];
+}
+
+export function daysInMonthChoice(month: number): number {
+  return DAYS_IN_MONTH[month - 1] ?? 31;
+}
+
 export interface BubbleItem {
   id: string;
   sourceId: string;
   title: string;
-  repeat: RepeatInterval;
+  repeat: ChoreRepeat;
   firstDueDate: string;
+  // The current next due date of a fixed-time-of-year chore (BUB-92, BUB-93, BUB-94).
+  scheduledDueDate?: string | null;
   lastDoneDate?: string | null;
   importance?: number;
   notes?: string;
@@ -113,7 +143,54 @@ export function subtractInterval(date: Date, repeat: RepeatInterval): Date {
   return addMonthsUtc(date, -repeat.every);
 }
 
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+// BUB-95: the day a fixed time of year falls on in a given year.
+export function fixedOccurrenceInYear(fixed: { month: number; day: number }, year: number): Date {
+  const day = fixed.month === 2 && fixed.day === 29 && !isLeapYear(year) ? 28 : fixed.day;
+  return utcDate(year, fixed.month - 1, day);
+}
+
+// BUB-92, BUB-93: the first time the month and day comes on or after the given day.
+export function firstFixedDueOnOrAfter(fixed: { month: number; day: number }, day: Date | string): string {
+  const from = parseIsoDate(day);
+  const year = from.getUTCFullYear();
+  const thisYear = fixedOccurrenceInYear(fixed, year);
+  return formatIsoDate(thisYear.getTime() >= from.getTime() ? thisYear : fixedOccurrenceInYear(fixed, year + 1));
+}
+
+function firstFixedDueAfter(fixed: { month: number; day: number }, day: Date): Date {
+  const year = day.getUTCFullYear();
+  const thisYear = fixedOccurrenceInYear(fixed, year);
+  return thisYear.getTime() > day.getTime() ? thisYear : fixedOccurrenceInYear(fixed, year + 1);
+}
+
+// BUB-94: the first time the month and day comes after both the day done and the day due.
+export function nextFixedDueAfterDone(
+  fixed: { month: number; day: number },
+  doneDay: string,
+  dueDay: string
+): string {
+  const done = parseIsoDate(doneDay);
+  const due = parseIsoDate(dueDay);
+  return formatIsoDate(firstFixedDueAfter(fixed, done.getTime() >= due.getTime() ? done : due));
+}
+
+// The next due date a fixed-time-of-year chore currently has.
+export function fixedScheduledDue(item: Pick<BubbleItem, "firstDueDate" | "scheduledDueDate">): string {
+  return item.scheduledDueDate || item.firstDueDate;
+}
+
 function cycleBounds(item: BubbleItem): { start: Date; due: Date } {
+  if (isFixedYearRepeat(item.repeat)) {
+    // BUB-96, BUB-97: one year ending on the next due date, whether or not it has been done.
+    const due = parseIsoDate(fixedScheduledDue(item));
+    // BUB-95: a year before February 29 is February 28 when that year has no February 29.
+    const start = fixedOccurrenceInYear(item.repeat, due.getUTCFullYear() - 1);
+    return { start, due };
+  }
   if (item.lastDoneDate) {
     const start = parseIsoDate(item.lastDoneDate);
     const due = addInterval(start, item.repeat);
@@ -126,10 +203,10 @@ function cycleBounds(item: BubbleItem): { start: Date; due: Date } {
 }
 
 /**
- * BUB-26, BUB-27, BUB-28, BUB-30, BUB-62:
- * Share of interval passed multiplied by importance (default normal = 1).
+ * The share of the chore's interval that has passed, p. Computed in one place so the
+ * way p turns into a weight can change without changing how p is found.
  */
-export function calculateWeight(item: BubbleItem, now: Date | string): number {
+export function intervalSharePassed(item: BubbleItem, now: Date | string): number {
   const nowDate = parseIsoDate(now);
   const { start, due } = cycleBounds(item);
   const intervalMs = due.getTime() - start.getTime();
@@ -137,7 +214,15 @@ export function calculateWeight(item: BubbleItem, now: Date | string): number {
     return 0;
   }
   const elapsedMs = nowDate.getTime() - start.getTime();
-  const share = Math.max(0, elapsedMs / intervalMs);
+  return Math.max(0, elapsedMs / intervalMs);
+}
+
+/**
+ * BUB-26, BUB-27, BUB-28, BUB-30, BUB-62, BUB-97:
+ * Share of interval passed multiplied by importance (default normal = 1).
+ */
+export function calculateWeight(item: BubbleItem, now: Date | string): number {
+  const share = intervalSharePassed(item, now);
   const importance = item.importance ?? NORMAL_IMPORTANCE;
   return share * importance;
 }

@@ -4,7 +4,7 @@ import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import request from "supertest";
-import { addInterval, formatIsoDate, parseIsoDate, scoreItems } from "@bubbles/core";
+import { addInterval, formatIsoDate, parseIsoDate, scoreItems, type RepeatInterval } from "@bubbles/core";
 import { packBubbles } from "@bubbles/view";
 import { homeMaintenanceAdapter, SEED_CHORES, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
 import { createApp, MemoryChoreStore } from "../../api/src/app";
@@ -224,7 +224,7 @@ describe("H-353 — mark a chore done from its details", () => {
     expectMain(w);
     await wait(500);
     await tap(w, id);
-    const due = formatIsoDate(addInterval(parseIsoDate(TODAY), before.repeat));
+    const due = formatIsoDate(addInterval(parseIsoDate(TODAY), before.repeat as RepeatInterval));
     expect(w.get('[data-testid="details-next-due"] .cd-val').text()).toBe(formatted(due));
   });
 

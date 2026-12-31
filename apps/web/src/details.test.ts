@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { scoreItems } from "@bubbles/core";
+import { scoreItems, type RepeatInterval } from "@bubbles/core";
 import { packBubbles } from "@bubbles/view";
 import { homeMaintenanceAdapter, SEED_CHORES, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
 import { ChoreDetails } from "@bubbles/view";
@@ -186,9 +186,10 @@ describe("H-350 — tap a bubble to see a chore's details", () => {
     await quickTap(wrapper, `[data-testid="bubble"][data-id="${id}"]`);
     const row = wrapper.get('[data-testid="details-repeats"]').text();
     expect(row).toContain("Repeats");
-    const unit = chore.repeat.every === 1 ? chore.repeat.unit.replace(/s$/, "") : chore.repeat.unit;
-    if (chore.repeat.every === 1) expect(row).toMatch(new RegExp(`every ${unit}`, "i"));
-    else expect(row).toContain(`${chore.repeat.every} ${unit}`);
+    const repeat = chore.repeat as RepeatInterval;
+    const unit = repeat.every === 1 ? repeat.unit.replace(/s$/, "") : repeat.unit;
+    if (repeat.every === 1) expect(row).toMatch(new RegExp(`every ${unit}`, "i"));
+    else expect(row).toContain(`${repeat.every} ${unit}`);
     wrapper.unmount();
   });
 

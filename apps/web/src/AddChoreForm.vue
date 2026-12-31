@@ -1,20 +1,35 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { isChoreImportance, nearestChoreImportance, type ChoreImportance } from "@bubbles/adapter-home-maintenance";
-import { isCalendarDate, isRepeatWithinLimit, isTitleWithinLimit, isValidRepeatCount, type RepeatUnit } from "@bubbles/core";
+import {
+  daysInMonthChoice,
+  formatIsoDate,
+  isCalendarDate,
+  isFixedYearRepeat,
+  isRepeatWithinLimit,
+  isTitleWithinLimit,
+  isValidRepeatCount,
+  parseIsoDate,
+  type ChoreRepeat,
+  type RepeatUnit,
+} from "@bubbles/core";
 
 export interface NewChore {
   title: string;
-  repeat: { every: number; unit: RepeatUnit };
-  firstDueDate: string;
+  repeat: ChoreRepeat;
+  firstDueDate?: string;
+  // The owner's local day, so a new fixed-time-of-year chore is first due from that day (BUB-92).
+  addedOn?: string;
   notes?: string;
   importance?: number;
 }
 
 export interface ChoreEdit {
   title: string;
-  repeat: { every: number; unit: RepeatUnit };
+  repeat: ChoreRepeat;
   importance?: number;
+  // The owner's local day of the edit (BUB-93).
+  editedOn?: string;
 }
 
 // BUB-13, BUB-25: the same full-screen form and checks are used for adding and editing.
@@ -29,8 +44,44 @@ const units: { unit: RepeatUnit; label: string }[] = [
 
 // BUB-75: start with the chore's current title and repeat.
 const title = ref(props.editing?.title ?? "");
-const every = ref<number | string>(props.editing?.repeat.every ?? 1);
-const unit = ref<RepeatUnit>(props.editing?.repeat.unit ?? "months");
+const editingRepeat = props.editing?.repeat;
+const editingFixed = editingRepeat && isFixedYearRepeat(editingRepeat) ? editingRepeat : null;
+const editingInterval = editingRepeat && !isFixedYearRepeat(editingRepeat) ? editingRepeat : null;
+const every = ref<number | string>(editingInterval?.every ?? 1);
+const unit = ref<RepeatUnit>(editingInterval?.unit ?? "months");
+
+// BUB-88, BUB-89: choose between repeating every so often and at a fixed time of year.
+const yearly = ref(editingFixed !== null);
+function localToday(): string {
+  return formatIsoDate(parseIsoDate(new Date()));
+}
+const todayParts = localToday().split("-").map(Number);
+// A chore that isn't fixed yet starts from today's month and day.
+const yearMonth = ref<number>(editingFixed?.month ?? todayParts[1]);
+const yearDay = ref<number>(editingFixed?.day ?? todayParts[2]);
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+const dayChoices = computed(() => Array.from({ length: daysInMonthChoice(yearMonth.value) }, (_, i) => i + 1));
+watch(yearMonth, () => {
+  const max = daysInMonthChoice(yearMonth.value);
+  if (yearDay.value > max) yearDay.value = max;
+});
+
+function chooseKind(fixed: boolean) {
+  if (props.saving) return;
+  yearly.value = fixed;
+}
+
+function onKindKeydown(event: KeyboardEvent) {
+  if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const fixed = event.key === "Home" ? false : event.key === "End" ? true : !yearly.value;
+  chooseKind(fixed);
+  const group = event.currentTarget as HTMLElement;
+  group.querySelectorAll<HTMLButtonElement>('[role="radio"]')[fixed ? 1 : 0]?.focus();
+}
 // BUB-29, BUB-30, BUB-82 to BUB-87
 const importanceChoices: { value: ChoreImportance; label: string }[] = [
   { value: 0.5, label: "Low" },
@@ -92,12 +143,14 @@ const intervalText = computed(() => {
 const problem = computed(() => {
   if (!title.value.trim()) return "Give the chore a title.";
   if (!isTitleWithinLimit(title.value)) return "The title can be at most 100 characters long. Shorten it and try again.";
-  if (!everyNumber.value) return "Choose a whole number, 1 or more, for the days, weeks, or months between repeats.";
-  if (!isRepeatWithinLimit({ every: everyNumber.value, unit: unit.value })) {
-    const max = { days: 3650, weeks: 521, months: 120 }[unit.value];
-    return "A chore can repeat at most every 10 years. Choose " + max.toLocaleString("en-US") + " " + unit.value + " or fewer.";
+  if (!yearly.value) {
+    if (!everyNumber.value) return "Choose a whole number, 1 or more, for the days, weeks, or months between repeats.";
+    if (!isRepeatWithinLimit({ every: everyNumber.value, unit: unit.value })) {
+      const max = { days: 3650, weeks: 521, months: 120 }[unit.value];
+      return "A chore can repeat at most every 10 years. Choose " + max.toLocaleString("en-US") + " " + unit.value + " or fewer.";
+    }
   }
-  if (props.editing) return null;
+  if (props.editing || yearly.value) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(firstDue.value)) return "Choose when the chore is first due.";
   if (!isCalendarDate(firstDue.value)) return "Choose a real calendar date for when the chore is first due.";
   return null;
@@ -194,6 +247,9 @@ function onImportanceKeydown(event: KeyboardEvent, index: number) {
 function submit() {
   triedSave.value = true;
   if (problem.value || props.saving || !isChoreImportance(importance.value)) return;
+  const repeat: ChoreRepeat = yearly.value
+    ? { unit: "year", month: Number(yearMonth.value), day: Number(yearDay.value) }
+    : { every: everyNumber.value, unit: unit.value };
   if (props.editing) {
     // Leave importance alone unless the owner changed it or explicitly chose a value
     // for a chore saved with another importance. This keeps changes saved elsewhere.
@@ -202,15 +258,16 @@ function submit() {
       (importance.value !== initialImportance || !isChoreImportance(props.editing.importance));
     emit("edit", {
       title: title.value.trim(),
-      repeat: { every: everyNumber.value, unit: unit.value },
+      repeat,
+      editedOn: localToday(),
       ...(saveImportance ? { importance: importance.value } : {}),
     });
     return;
   }
   emit("save", {
     title: title.value.trim(),
-    repeat: { every: everyNumber.value, unit: unit.value },
-    firstDueDate: firstDue.value,
+    repeat,
+    ...(yearly.value ? { addedOn: localToday() } : { firstDueDate: firstDue.value }),
     ...(notes.value ? { notes: notes.value } : {}),
     ...(importanceChosen.value ? { importance: importance.value } : {}),
   });
@@ -248,6 +305,50 @@ function submit() {
       </div>
 
       <div class="field">
+        <div id="repeat-kind-label" class="flabel">Repeats</div>
+        <div class="segments kind" role="radiogroup" aria-labelledby="repeat-kind-label">
+          <button
+            type="button"
+            role="radio"
+            :aria-checked="!yearly"
+            :tabindex="yearly ? -1 : 0"
+            data-testid="repeat-kind-interval"
+            :class="{ active: !yearly }"
+            @click="chooseKind(false)"
+            @keydown="onKindKeydown"
+          >
+            Every so often
+          </button>
+          <button
+            type="button"
+            role="radio"
+            :aria-checked="yearly"
+            :tabindex="yearly ? 0 : -1"
+            data-testid="repeat-kind-year"
+            :class="{ active: yearly }"
+            @click="chooseKind(true)"
+            @keydown="onKindKeydown"
+          >
+            At a time of year
+          </button>
+        </div>
+      </div>
+
+      <!-- BUB-88, BUB-89: a month and day for a chore that repeats every year -->
+      <div v-if="yearly" class="field">
+        <div class="flabel">Time of year</div>
+        <div class="repeatline yearline">
+          <select id="year-month" v-model.number="yearMonth" data-testid="year-month" class="input" aria-label="Month">
+            <option v-for="(name, index) in MONTH_NAMES" :key="name" :value="index + 1">{{ name }}</option>
+          </select>
+          <select id="year-day" v-model.number="yearDay" data-testid="year-day" class="input day" aria-label="Day">
+            <option v-for="d in dayChoices" :key="d" :value="d">{{ d }}</option>
+          </select>
+        </div>
+        <p class="help">Next due at this date each year, even if it was done early or late. The bubble grows across the year leading up to that date.</p>
+      </div>
+
+      <div v-else class="field">
         <label class="flabel" for="repeat-every">Repeat every</label>
         <div class="number">
           <button type="button" class="step" data-testid="repeat-minus" aria-label="Fewer" @click="step(-1)">−</button>
@@ -281,7 +382,7 @@ function submit() {
         </div>
       </div>
 
-      <div v-if="!editing" class="field">
+      <div v-if="!editing && !yearly" class="field">
         <label class="flabel" for="first-due">First due</label>
         <input id="first-due" v-model="firstDue" data-testid="first-due" class="input" type="date" />
         <p class="help">
@@ -515,6 +616,16 @@ h2:focus {
   color: #144b8f;
   font-weight: 800;
   box-shadow: 0 1px 4px #173d5520;
+}
+.segments.kind {
+  margin-top: 0;
+}
+.yearline {
+  display: flex;
+  gap: 10px;
+}
+.yearline .day {
+  flex: 0 0 96px;
 }
 .help {
   font-size: 12.5px;
