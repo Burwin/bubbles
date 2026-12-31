@@ -77,20 +77,26 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 
 ### Weight and importance
 
-- BUB-26: The weight of a chore that repeats every chosen number of days, weeks, or months comes from the time passed since it was last done, divided by the chore's interval, then multiplied by its importance.
+- BUB-26: The weight of a chore that repeats every chosen number of days, weeks, or months comes from the time passed since it was last done, divided by the chore's interval, then multiplied by its importance. [REPLACED_BY: BUB-100]
 - BUB-27: A chore of normal importance weighs 100% on its due date.
-- BUB-28: A chore of normal importance weighs 200% when it is overdue by one full interval.
+- BUB-28: A chore of normal importance weighs 200% when it is overdue by one full interval. [REPLACED_BY: BUB-104]
 - BUB-29: The owner can choose an optional importance for each chore.
 - BUB-30: A chore with no chosen importance has normal importance.
 - BUB-31: The owner can edit a chore's importance.
 - BUB-32: Chores have no promise flag.
 - BUB-33: Chores have no priority flag.
-- BUB-62: Until a chore is first done, its weight is the share of time passed in the one full interval ending on its first due date, multiplied by its importance.
+- BUB-62: Until a chore is first done, its weight is the share of time passed in the one full interval ending on its first due date, multiplied by its importance. [REPLACED_BY: BUB-101]
 - BUB-85: Choosing Low gives a chore an importance of 0.5.
 - BUB-86: Choosing Normal gives a chore an importance of 1.
 - BUB-87: Choosing High gives a chore an importance of 2.
 - BUB-96: A fixed-time-of-year chore has an interval of 1 year.
-- BUB-97: A fixed-time-of-year chore's weight is the share of the one year ending on its next due date that has passed, times its importance.
+- BUB-97: A fixed-time-of-year chore's weight is the share of the one year ending on its next due date that has passed, times its importance. [REPLACED_BY: BUB-102]
+- BUB-99: A chore's weight doubles each time another fifth of its interval passes.
+- BUB-100: For a chore that repeats every chosen number of days, weeks, or months, the share of its interval that has passed is the time since it was last done, divided by its interval. [REPLACES: BUB-26]
+- BUB-101: Until a chore is first done, the share of its interval that has passed is the share of time passed in the one full interval ending on its first due date. [REPLACES: BUB-62]
+- BUB-102: For a fixed-time-of-year chore, the share of its interval that has passed is the share of the one year ending on its next due date that has passed. [REPLACES: BUB-97]
+- BUB-103: A chore's weight is multiplied by its importance.
+- BUB-104: A chore of normal importance weighs 3,200% when it is overdue by one full interval. [REPLACES: BUB-28]
 
 ### Main view
 
@@ -102,6 +108,7 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-39: The heaviest bubble sits in the center.
 - BUB-40: The other bubbles are packed around the center.
 - BUB-41: A bubble's width compared with another bubble's width matches the ratio of their weights.
+- BUB-105: A chore shows as a bubble only once its weight is at least 50%.
 
 ### Details
 

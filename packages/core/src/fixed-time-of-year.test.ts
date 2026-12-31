@@ -1,8 +1,9 @@
 // H-357: Schedule chores for a fixed time of year.
-// Pins BUB-92, BUB-94, BUB-95, BUB-96, and BUB-97 in the reusable scoring.
+// Pins BUB-92, BUB-94, BUB-95, BUB-96, and BUB-102 in the reusable scoring.
 import { describe, expect, it } from "vitest";
 import {
   firstFixedDueOnOrAfter,
+  intervalSharePassed,
   nextFixedDueAfterDone,
   scoreItems,
   type BubbleItem,
@@ -58,32 +59,40 @@ describe("H-357 — fixed time of year in scoring", () => {
     expect(nextFixedDueAfterDone({ month: 2, day: 29 }, "2028-02-29", "2028-02-29")).toBe("2029-02-28");
   });
 
-  it("BUB-96, BUB-97: a fixed-time-of-year chore's weight is the share of the one year ending on its next due date that has passed, times its importance", () => {
+  it("BUB-96, BUB-102: a fixed-time-of-year chore's share passed is the share of the one year ending on its next due date", () => {
     // Next due April 1, 2027: the year runs from April 1, 2026 (365 days).
     const chore = yearly({ month: 4, day: 1, due: "2027-04-01" });
     const weightOn = (day: string, item = chore) => scoreItems([item], day)[0].weight;
-    expect(weightOn("2026-04-01")).toBeCloseTo(0, 6);
-    expect(weightOn("2026-10-01")).toBeCloseTo(183 / 365, 6);
+    const half = 2 ** (5 * (183 / 365 - 1));
+    expect(intervalSharePassed(chore, "2026-04-01")).toBeCloseTo(0, 6);
+    expect(intervalSharePassed(chore, "2026-10-01")).toBeCloseTo(183 / 365, 6);
+    expect(intervalSharePassed(chore, "2027-04-01")).toBeCloseTo(1, 6);
+    expect(intervalSharePassed(chore, "2028-03-31")).toBeCloseTo(730 / 365, 6);
+    expect(weightOn("2026-04-01")).toBeCloseTo(0.03125, 6);
+    expect(weightOn("2026-10-01")).toBeCloseTo(half, 6);
     expect(weightOn("2027-04-01")).toBeCloseTo(1, 6);
-    expect(weightOn("2028-03-31")).toBeCloseTo(730 / 365, 6);
-    expect(weightOn("2026-10-01", { ...chore, importance: 2 })).toBeCloseTo((183 / 365) * 2, 6);
-    expect(weightOn("2026-10-01", { ...chore, importance: 0.5 })).toBeCloseTo((183 / 365) * 0.5, 6);
+    expect(weightOn("2028-03-31")).toBeCloseTo(32, 6);
+    expect(weightOn("2026-10-01", { ...chore, importance: 2 })).toBeCloseTo(half * 2, 6);
+    expect(weightOn("2026-10-01", { ...chore, importance: 0.5 })).toBeCloseTo(half * 0.5, 6);
     // After it was done early, the next due date is April 1, 2028, and the year ends on that date.
     const doneEarly = yearly({ month: 4, day: 1, due: "2028-04-01", lastDoneDate: "2027-02-10" });
-    expect(weightOn("2027-04-01", doneEarly)).toBeCloseTo(0, 6);
-    expect(weightOn("2027-10-01", doneEarly)).toBeCloseTo(183 / 366, 6);
+    expect(intervalSharePassed(doneEarly, "2027-04-01")).toBeCloseTo(0, 6);
+    expect(intervalSharePassed(doneEarly, "2027-10-01")).toBeCloseTo(183 / 366, 6);
+    expect(weightOn("2027-04-01", doneEarly)).toBeCloseTo(0.03125, 6);
+    expect(weightOn("2027-10-01", doneEarly)).toBeCloseTo(2 ** (5 * (183 / 366 - 1)), 6);
     expect(weightOn("2028-04-01", doneEarly)).toBeCloseTo(1, 6);
   });
 
-  it("BUB-96, BUB-97: the year ending on a February 28 due date starts on the February 28 a year before", () => {
+  it("BUB-96, BUB-102: the year ending on a February 28 due date starts on the February 28 a year before", () => {
     const chore = yearly({ month: 2, day: 29, due: "2027-02-28" });
     const [scored] = scoreItems([chore], "2026-08-30");
     expect(scored.dueDate).toBe("2027-02-28");
     // February 28, 2026 to February 28, 2027 is 365 days; August 30, 2026 is 183 days in.
-    expect(scored.weight).toBeCloseTo(183 / 365, 6);
+    expect(intervalSharePassed(chore, "2026-08-30")).toBeCloseTo(183 / 365, 6);
+    expect(scored.weight).toBeCloseTo(2 ** (5 * (183 / 365 - 1)), 6);
   });
 
-  it("BUB-97: a fixed-time-of-year chore's next due date is its scheduled due date, not one year after it was last done", () => {
+  it("BUB-102: a fixed-time-of-year chore's next due date is its scheduled due date, not one year after it was last done", () => {
     const chore = yearly({ month: 10, day: 15, due: "2027-10-15", lastDoneDate: "2026-11-20" });
     const [scored] = scoreItems([chore], "2027-01-01");
     expect(scored.dueDate).toBe("2027-10-15");
@@ -92,11 +101,12 @@ describe("H-357 — fixed time of year in scoring", () => {
 });
 
 describe("H-357 — the year leading up to February 29", () => {
-  it("BUB-95, BUB-97: the year ending on February 29 starts on February 28 of the year before", () => {
+  it("BUB-95, BUB-102: the year ending on February 29 starts on February 28 of the year before", () => {
     const chore = yearly({ month: 2, day: 29, due: "2028-02-29" });
     // February 28, 2027 to February 29, 2028 is 366 days; halfway is 183 days in.
-    expect(scoreItems([chore], "2027-02-28")[0].weight).toBeCloseTo(0, 6);
-    expect(scoreItems([chore], "2027-08-30")[0].weight).toBeCloseTo(183 / 366, 6);
+    expect(scoreItems([chore], "2027-02-28")[0].weight).toBeCloseTo(0.03125, 6);
+    expect(intervalSharePassed(chore, "2027-08-30")).toBeCloseTo(183 / 366, 6);
+    expect(scoreItems([chore], "2027-08-30")[0].weight).toBeCloseTo(2 ** (5 * (183 / 366 - 1)), 6);
     expect(scoreItems([chore], "2028-02-29")[0].weight).toBeCloseTo(1, 6);
   });
 });

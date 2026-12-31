@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateWeight,
+  intervalSharePassed,
   mergeSources,
   NORMAL_IMPORTANCE,
   scoreItems,
@@ -23,7 +24,7 @@ describe("packages/core — scoring and reuse rules", () => {
     expect(scored[0].weight).toBeCloseTo(1, 5);
   });
 
-  it("BUB-26: weight is time passed since last done divided by interval, multiplied by importance", () => {
+  it("BUB-100: for days, weeks, or months, the share of the interval passed is time since last done divided by the interval", () => {
     const item: BubbleItem = {
       id: "c1",
       sourceId: "home-maintenance",
@@ -33,8 +34,9 @@ describe("packages/core — scoring and reuse rules", () => {
       lastDoneDate: "2026-12-01",
       importance: 1.5,
     };
-    // 5 days elapsed / 10 days = 0.5, * 1.5 = 0.75
-    expect(calculateWeight(item, "2026-12-06")).toBeCloseTo(0.75, 5);
+    // 5 days elapsed / 10 days = 0.5
+    expect(intervalSharePassed(item, "2026-12-06")).toBeCloseTo(0.5, 5);
+    expect(calculateWeight(item, "2026-12-06")).toBeCloseTo(1.5 * 2 ** (5 * (0.5 - 1)), 5);
 
     const weekly: BubbleItem = {
       ...item,
@@ -43,8 +45,9 @@ describe("packages/core — scoring and reuse rules", () => {
       lastDoneDate: "2026-12-01",
       importance: 2,
     };
-    // 7 days / 14 days = 0.5, * 2 = 1.0
-    expect(calculateWeight(weekly, "2026-12-08")).toBeCloseTo(1.0, 5);
+    // 7 days / 14 days = 0.5
+    expect(intervalSharePassed(weekly, "2026-12-08")).toBeCloseTo(0.5, 5);
+    expect(calculateWeight(weekly, "2026-12-08")).toBeCloseTo(2 * 2 ** (5 * (0.5 - 1)), 5);
 
     const monthly: BubbleItem = {
       ...item,
@@ -53,8 +56,8 @@ describe("packages/core — scoring and reuse rules", () => {
       lastDoneDate: "2026-12-01",
       importance: 1,
     };
-    // Dec has 31 days; 31 days elapsed on Jan 1 => 1.0
-    expect(calculateWeight(monthly, "2027-01-01")).toBeCloseTo(1.0, 5);
+    // December has 31 days; 31 days elapsed on Jan 1 => 1.0
+    expect(intervalSharePassed(monthly, "2027-01-01")).toBeCloseTo(1.0, 5);
   });
 
   it("BUB-27: a chore of normal importance weighs 100% (1.0) on its due date", () => {
@@ -69,7 +72,7 @@ describe("packages/core — scoring and reuse rules", () => {
     expect(calculateWeight(item, "2027-01-01")).toBeCloseTo(1.0, 5);
   });
 
-  it("BUB-28: a chore of normal importance weighs 200% (2.0) when overdue by one full interval", () => {
+  it("BUB-104: a chore of normal importance weighs 3,200% (32) when overdue by one full interval", () => {
     const item: BubbleItem = {
       id: "overdue-full",
       sourceId: "home-maintenance",
@@ -79,7 +82,7 @@ describe("packages/core — scoring and reuse rules", () => {
       lastDoneDate: "2026-10-31",
     };
     // Due 2026-11-30; one full interval (30 days) late is 2026-12-30
-    expect(calculateWeight(item, "2026-12-30")).toBeCloseTo(2.0, 5);
+    expect(calculateWeight(item, "2026-12-30")).toBeCloseTo(32, 5);
   });
 
   it("BUB-30: a chore with no chosen importance has normal importance", () => {
@@ -99,10 +102,10 @@ describe("packages/core — scoring and reuse rules", () => {
       calculateWeight(withNormal, "2026-12-11"),
       5
     );
-    expect(calculateWeight(withoutImportance, "2026-12-11")).toBeCloseTo(0.5, 5);
+    expect(calculateWeight(withoutImportance, "2026-12-11")).toBeCloseTo(2 ** -2.5, 5);
   });
 
-  it("BUB-62: until first done, weight is share of time passed in the one full interval ending on first due date, times importance", () => {
+  it("BUB-101: until first done, the share passed is the share of time in the one full interval ending on first due date", () => {
     const neverDone: BubbleItem = {
       id: "first-cycle",
       sourceId: "home-maintenance",
@@ -113,14 +116,17 @@ describe("packages/core — scoring and reuse rules", () => {
       importance: 1,
     };
     // Full interval ending 2026-12-31 starts 2026-12-01.
-    // On 2026-12-16 (15 days in): weight = 0.5
-    expect(calculateWeight(neverDone, "2026-12-16")).toBeCloseTo(0.5, 5);
-    // On 2026-12-31 (due date): weight = 1.0
+    // On 2026-12-16 (15 days in): share = 0.5
+    expect(intervalSharePassed(neverDone, "2026-12-16")).toBeCloseTo(0.5, 5);
+    expect(calculateWeight(neverDone, "2026-12-16")).toBeCloseTo(2 ** -2.5, 5);
+    // On 2026-12-31 (due date): share = 1.0
+    expect(intervalSharePassed(neverDone, "2026-12-31")).toBeCloseTo(1.0, 5);
     expect(calculateWeight(neverDone, "2026-12-31")).toBeCloseTo(1.0, 5);
-    // On 2027-01-30 (30 days overdue): weight = 2.0
-    expect(calculateWeight(neverDone, "2027-01-30")).toBeCloseTo(2.0, 5);
-    // With importance 1.5 at halfway: weight = 0.75
-    expect(calculateWeight({ ...neverDone, importance: 1.5 }, "2026-12-16")).toBeCloseTo(0.75, 5);
+    // On 2027-01-30 (30 days overdue): share = 2.0
+    expect(intervalSharePassed(neverDone, "2027-01-30")).toBeCloseTo(2.0, 5);
+    expect(calculateWeight(neverDone, "2027-01-30")).toBeCloseTo(32, 5);
+    // With importance 1.5 at halfway
+    expect(calculateWeight({ ...neverDone, importance: 1.5 }, "2026-12-16")).toBeCloseTo(1.5 * 2 ** -2.5, 5);
   });
 
   it("BUB-10: bubbles can show items from different sources merged and ranked by weight", () => {

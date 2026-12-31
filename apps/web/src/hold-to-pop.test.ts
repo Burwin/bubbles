@@ -312,6 +312,8 @@ describe("H-351 — hold a bubble to mark a chore done", () => {
     // Reopen the app later, once the chore's next cycle has brought it back among the heaviest.
     const later = new Date("2027-06-01T15:00:00Z");
     vi.setSystemTime(later);
+    // Meanwhile the other chores were done, so they no longer crowd this chore out.
+    server = server.map((c) => (c.id === id ? c : { ...c, lastDoneDate: "2027-05-31" }));
     const expected = layout(server, later);
     expect(expected.bubbles.map((b) => b.item.id)).toContain(id);
     const reopened = await openApp();

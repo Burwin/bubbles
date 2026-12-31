@@ -405,6 +405,10 @@ describe("H-353 — mark a chore done from its details", () => {
     expect(listIds(w)).toContain(id);
     w.unmount();
     vi.setSystemTime(new Date("2027-06-01T15:00:00Z"));
+    // Meanwhile the other chores were done, so they no longer crowd this chore out.
+    for (const c of await store.list()) {
+      if (c.id !== id) await store.save({ ...c, lastDoneDate: "2027-05-31" });
+    }
     const again = await openApp();
     expect(bubbleIds(again)).toContain(id);
     expect(listIds(again)).not.toContain(id);
