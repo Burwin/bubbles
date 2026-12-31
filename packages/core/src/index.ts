@@ -185,7 +185,7 @@ export function fixedScheduledDue(item: Pick<BubbleItem, "firstDueDate" | "sched
 
 function cycleBounds(item: BubbleItem): { start: Date; due: Date } {
   if (isFixedYearRepeat(item.repeat)) {
-    // BUB-96, BUB-97: one year ending on the next due date, whether or not it has been done.
+    // BUB-96, BUB-102: one year ending on the next due date, whether or not it has been done.
     const due = parseIsoDate(fixedScheduledDue(item));
     // BUB-95: a year before February 29 is February 28 when that year has no February 29.
     const start = fixedOccurrenceInYear(item.repeat, due.getUTCFullYear() - 1);
@@ -196,7 +196,7 @@ function cycleBounds(item: BubbleItem): { start: Date; due: Date } {
     const due = addInterval(start, item.repeat);
     return { start, due };
   }
-  // BUB-62: before first done, first cycle is one full interval ending on firstDueDate
+  // BUB-101, BUB-100: before first done, first cycle is one full interval ending on firstDueDate
   const due = parseIsoDate(item.firstDueDate);
   const start = subtractInterval(due, item.repeat);
   return { start, due };
@@ -218,13 +218,14 @@ export function intervalSharePassed(item: BubbleItem, now: Date | string): numbe
 }
 
 /**
- * BUB-26, BUB-27, BUB-28, BUB-30, BUB-62, BUB-97:
- * Share of interval passed multiplied by importance (default normal = 1).
+ * BUB-27, BUB-30, BUB-99, BUB-100, BUB-101, BUB-102, BUB-103, BUB-104:
+ * 100% on the due date for normal importance (default normal = 1), doubling with
+ * each fifth of the interval, then multiplied by importance.
  */
 export function calculateWeight(item: BubbleItem, now: Date | string): number {
   const share = intervalSharePassed(item, now);
   const importance = item.importance ?? NORMAL_IMPORTANCE;
-  return share * importance;
+  return importance * 2 ** (5 * (share - 1));
 }
 
 export function scoreItems(items: BubbleItem[], now: Date | string): WeightedItem[] {
