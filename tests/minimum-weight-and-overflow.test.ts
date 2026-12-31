@@ -43,8 +43,9 @@ afterEach(() => {
 });
 
 async function openApp(initial: HomeMaintenanceChore[]) {
+  const now = vi.isFakeTimers() ? new Date() : new Date("2026-12-30T15:00:00Z");
   vi.useFakeTimers();
-  vi.setSystemTime(new Date("2026-12-30T15:00:00Z"));
+  vi.setSystemTime(now);
   vi.stubGlobal("scrollTo", vi.fn());
   let chores = initial.map((c) => ({ ...c }));
   const reply = (body: unknown) =>
