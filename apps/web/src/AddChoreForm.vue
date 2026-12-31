@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { isChoreImportance, nearestChoreImportance, type ChoreImportance } from "@bubbles/adapter-home-maintenance";
 import { isCalendarDate, isRepeatWithinLimit, isTitleWithinLimit, isValidRepeatCount, type RepeatUnit } from "@bubbles/core";
 
 export interface NewChore {
@@ -7,11 +8,13 @@ export interface NewChore {
   repeat: { every: number; unit: RepeatUnit };
   firstDueDate: string;
   notes?: string;
+  importance?: number;
 }
 
 export interface ChoreEdit {
   title: string;
   repeat: { every: number; unit: RepeatUnit };
+  importance?: number;
 }
 
 // BUB-13, BUB-25: the same full-screen form and checks are used for adding and editing.
@@ -28,6 +31,22 @@ const units: { unit: RepeatUnit; label: string }[] = [
 const title = ref(props.editing?.title ?? "");
 const every = ref<number | string>(props.editing?.repeat.every ?? 1);
 const unit = ref<RepeatUnit>(props.editing?.repeat.unit ?? "months");
+// BUB-29, BUB-30, BUB-82 to BUB-87
+const importanceChoices: { value: ChoreImportance; label: string }[] = [
+  { value: 0.5, label: "Low" },
+  { value: 1, label: "Normal" },
+  { value: 2, label: "High" },
+];
+const initialImportance = nearestChoreImportance(props.editing?.importance);
+const importance = ref<ChoreImportance>(initialImportance);
+const importanceChosen = ref(false);
+
+function chooseImportance(value: ChoreImportance) {
+  if (props.saving) return;
+  importance.value = value;
+  importanceChosen.value = true;
+}
+
 const firstDue = ref("");
 const notes = ref("");
 const triedSave = ref(false);
@@ -145,13 +164,46 @@ function onDialogKeydown(event: KeyboardEvent) {
   }
 }
 
+function onImportanceKeydown(event: KeyboardEvent, index: number) {
+  let next: number;
+  switch (event.key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      next = (index + 1) % importanceChoices.length;
+      break;
+    case "ArrowLeft":
+    case "ArrowUp":
+      next = (index - 1 + importanceChoices.length) % importanceChoices.length;
+      break;
+    case "Home":
+      next = 0;
+      break;
+    case "End":
+      next = importanceChoices.length - 1;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  if (props.saving) return;
+  chooseImportance(importanceChoices[next].value);
+  const group = (event.currentTarget as HTMLElement).parentElement;
+  group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+}
+
 function submit() {
   triedSave.value = true;
-  if (problem.value || props.saving) return;
+  if (problem.value || props.saving || !isChoreImportance(importance.value)) return;
   if (props.editing) {
+    // Leave importance alone unless the owner changed it or explicitly chose a value
+    // for a chore saved with another importance. This keeps changes saved elsewhere.
+    const saveImportance =
+      importanceChosen.value &&
+      (importance.value !== initialImportance || !isChoreImportance(props.editing.importance));
     emit("edit", {
       title: title.value.trim(),
       repeat: { every: everyNumber.value, unit: unit.value },
+      ...(saveImportance ? { importance: importance.value } : {}),
     });
     return;
   }
@@ -160,6 +212,7 @@ function submit() {
     repeat: { every: everyNumber.value, unit: unit.value },
     firstDueDate: firstDue.value,
     ...(notes.value ? { notes: notes.value } : {}),
+    ...(importanceChosen.value ? { importance: importance.value } : {}),
   });
 }
 </script>
@@ -234,6 +287,33 @@ function submit() {
         <p class="help">
           The chore is first due on this date. Until it is first done, its bubble grows over the
           {{ intervalText }} ending on that date.
+        </p>
+      </div>
+
+      <!-- BUB-29, BUB-82, BUB-83, BUB-84: optional importance -->
+      <div class="field">
+        <div id="chore-importance-label" class="flabel importance-label">
+          <span>Importance</span> <span class="optional">Optional</span>
+        </div>
+        <div class="choice" role="radiogroup" aria-label="Importance" aria-describedby="chore-importance-help">
+          <button
+            v-for="(choice, index) in importanceChoices"
+            :key="choice.value"
+            type="button"
+            role="radio"
+            :aria-checked="importance === choice.value"
+            :tabindex="importance === choice.value ? 0 : -1"
+            :data-testid="'importance-' + choice.label.toLowerCase()"
+            :class="{ active: importance === choice.value }"
+            :disabled="saving"
+            @click="chooseImportance(choice.value)"
+            @keydown="onImportanceKeydown($event, index)"
+          >
+            {{ choice.label }}
+          </button>
+        </div>
+        <p id="chore-importance-help" class="help">
+          Normal is the default. Low makes the bubble grow more slowly. High makes it grow faster.
         </p>
       </div>
 
@@ -465,6 +545,39 @@ h2:focus {
 }
 .primary:disabled {
   opacity: 0.7;
+}
+.importance-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.choice {
+  display: flex;
+  gap: 8px;
+}
+.choice button {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  text-align: center;
+  padding: 12px 4px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1.5px solid #c9dbf0;
+  font-family: inherit;
+  font-weight: 750;
+  font-size: 14px;
+  color: #45607d;
+  cursor: pointer;
+}
+.choice button.active {
+  background: #1b5ba3;
+  border-color: #1b5ba3;
+  color: #fff;
+}
+.choice button:focus-visible {
+  outline: 3px solid #1b5ba3;
+  outline-offset: 2px;
 }
 .notes-label {
   display: flex;

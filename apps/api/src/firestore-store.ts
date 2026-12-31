@@ -70,6 +70,7 @@ export class FirestoreChoreStore implements ChoreStore {
     const update = {
       title: changes.title,
       repeat: { every: changes.repeat.every, unit: changes.repeat.unit },
+      ...(changes.importance !== undefined ? { importance: changes.importance } : {}),
     };
     return this.db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);

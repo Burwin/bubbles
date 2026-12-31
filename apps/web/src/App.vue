@@ -543,7 +543,12 @@ function openChoreEditor(scrollTop: number) {
   notesScrollTop.value = scrollTop;
   editError.value = null;
   savingEdit.value = false;
-  editingChore.value = { id: chore.id, title: chore.title, repeat: { ...chore.repeat } };
+  editingChore.value = {
+    id: chore.id,
+    title: chore.title,
+    repeat: { ...chore.repeat },
+    ...(chore.importance !== undefined ? { importance: chore.importance } : {}),
+  };
 }
 
 function closeChoreEditor() {
@@ -559,7 +564,7 @@ function cancelChoreEditor() {
   if (!savingEdit.value) closeChoreEditor();
 }
 
-// BUB-22, BUB-23: save only this chore's title and repeat.
+// BUB-22, BUB-23, BUB-31: save only this chore's title, repeat, and changed importance.
 async function saveChoreEdit(changes: ChoreEdit) {
   const session = editingChore.value;
   if (!session || savingEdit.value) return;
@@ -570,7 +575,11 @@ async function saveChoreEdit(changes: ChoreEdit) {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ title: changes.title, repeat: changes.repeat }),
+      body: JSON.stringify({
+        title: changes.title,
+        repeat: changes.repeat,
+        ...(changes.importance !== undefined ? { importance: changes.importance } : {}),
+      }),
     });
     if (editingChore.value !== session) return;
     if (res.status === 401) {
@@ -590,7 +599,9 @@ async function saveChoreEdit(changes: ChoreEdit) {
     if (editingChore.value !== session) return;
     const { title, repeat } = data.chore;
     chores.value = chores.value.map((c) =>
-      c.id === session.id ? { ...c, title, repeat } : c
+      c.id === session.id
+        ? { ...c, title, repeat, ...(changes.importance !== undefined ? { importance: data.chore.importance } : {}) }
+        : c
     );
     closeChoreEditor();
   } catch {
@@ -716,7 +727,7 @@ onMounted(async () => {
 
     <AddChoreForm
       v-else-if="editingChore && selectedItem"
-      :editing="{ title: editingChore.title, repeat: editingChore.repeat }"
+      :editing="{ title: editingChore.title, repeat: editingChore.repeat, importance: editingChore.importance }"
       :saving="savingEdit"
       :error="editError"
       @edit="saveChoreEdit"

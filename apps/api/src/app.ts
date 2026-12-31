@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { OAuth2Client } from "google-auth-library";
-import { SEED_CHORES, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
+import { SEED_CHORES, isChoreImportance, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
 import { isCalendarDate, isRepeatWithinLimit, isTitleWithinLimit, isValidRepeatCount, type RepeatInterval } from "@bubbles/core";
 
 export const DEFAULT_OWNER_EMAIL = "burwin.harris@gmail.com";
@@ -10,6 +10,7 @@ const SESSION_COOKIE = "bubbles_session";
 export interface ChoreEdit {
   title: string;
   repeat: RepeatInterval;
+  importance?: number;
 }
 
 export interface ChoreStore {
@@ -108,7 +109,12 @@ export class MemoryChoreStore implements ChoreStore {
   async editChore(id: string, changes: ChoreEdit): Promise<HomeMaintenanceChore | null> {
     const current = this.chores.get(id);
     if (!current) return null;
-    const updated = { ...current, title: changes.title, repeat: { every: changes.repeat.every, unit: changes.repeat.unit } };
+    const updated = {
+      ...current,
+      title: changes.title,
+      repeat: { every: changes.repeat.every, unit: changes.repeat.unit },
+      ...(changes.importance !== undefined ? { importance: changes.importance } : {}),
+    };
     this.chores.set(id, updated);
     return structuredClone(updated);
   }
@@ -179,7 +185,9 @@ function sanitizeChore(id: string, body: any): HomeMaintenanceChore | null {
     lastDoneDate: typeof body.lastDoneDate === "string" ? body.lastDoneDate : null,
     notes: typeof body.notes === "string" ? body.notes : "",
   };
-  if (typeof body.importance === "number" && body.importance > 0) {
+  // BUB-29, BUB-30, BUB-85 to BUB-87: optional, but a supplied value must be one of the choices.
+  if (body.importance !== undefined) {
+    if (!isChoreImportance(body.importance)) return null;
     chore.importance = body.importance;
   }
   return chore;
@@ -370,7 +378,7 @@ export function createApp(options: CreateAppOptions = {}) {
     res.json({ chore: saved });
   });
 
-  // BUB-3, BUB-4, BUB-22, BUB-23, BUB-65, BUB-66: change only the title and repeat.
+  // BUB-3, BUB-4, BUB-22, BUB-23, BUB-31, BUB-65, BUB-66: change only the title, repeat, and supplied importance.
   app.patch("/api/chores/:id", requireOwner, async (req, res) => {
     const id = String(req.params.id || "").trim();
     const body = req.body;
@@ -384,7 +392,8 @@ export function createApp(options: CreateAppOptions = {}) {
       !repeat ||
       !isValidRepeatCount(repeat.every) ||
       !["days", "weeks", "months"].includes(repeat.unit) ||
-      !isRepeatWithinLimit(repeat)
+      !isRepeatWithinLimit(repeat) ||
+      (body.importance !== undefined && !isChoreImportance(body.importance))
     ) {
       res.status(400).json({ error: "Invalid chore payload." });
       return;
@@ -393,6 +402,7 @@ export function createApp(options: CreateAppOptions = {}) {
       ? await store.editChore(id, {
           title: title.trim(),
           repeat: { every: repeat.every, unit: repeat.unit },
+          ...(body.importance !== undefined ? { importance: body.importance } : {}),
         })
       : null;
     if (!saved) {
