@@ -222,6 +222,7 @@ describe("H-353 — mark a chore done from its details", () => {
     await tapMarkDone(w);
     expect((await stored(id)).lastDoneDate).toBe(TODAY);
     expectMain(w);
+    await wait(500);
     await tap(w, id);
     const due = formatIsoDate(addInterval(parseIsoDate(TODAY), before.repeat));
     expect(w.get('[data-testid="details-next-due"] .cd-val').text()).toBe(formatted(due));
@@ -234,6 +235,7 @@ describe("H-353 — mark a chore done from its details", () => {
     await tapMarkDone(w);
     expectMain(w);
     expect(choreEl(w, id).text()).toContain("Done today");
+    await wait(500);
     await tap(w, id);
     expectDetails(w, id);
     const button = requireMarkDone(w);
@@ -344,6 +346,7 @@ describe("H-353 — mark a chore done from its details", () => {
     expect(undoShown(w)).toBe(true);
     expect(w.get('[data-testid="undo-toast"]').attributes("style")).toContain("bottom");
 
+    await wait(500);
     await editNotesOf(w, id, "Changed after marking done");
     expect(undoShown(w)).toBe(true);
     await tapUndo(w);

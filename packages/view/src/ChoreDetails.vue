@@ -265,8 +265,15 @@ const noteBlocks = computed<NoteBlock[]>(() => {
   box-sizing: border-box;
 }
 .cd-complete {
-  margin-top: auto;
-  padding-top: 24px;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: auto -22px -24px;
+  padding: 16px 22px 24px;
+  background: linear-gradient(to bottom, rgba(231, 237, 247, 0.92), #e3ebf6 18%);
+}
+.cd-root:has(.cd-complete) {
+  scroll-padding-bottom: 120px;
 }
 .cd-mark-done {
   width: 100%;

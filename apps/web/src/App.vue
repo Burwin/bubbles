@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { formatIsoDate, parseIsoDate, scoreItems } from "@bubbles/core";
 import {
   homeMaintenanceAdapter,
@@ -229,8 +229,60 @@ async function markDoneFromDetails() {
   if (!id || !authenticated.value || addingChore.value || !selectedItem.value || editingNotes.value || editingChore.value) return;
   const visit = detailsVisit;
   const saved = await saveCompletion(id, visit);
-  if (saved && visit === detailsVisit && selectedId.value === id) await closeDetails();
+  if (saved && visit === detailsVisit && selectedId.value === id) {
+    startDetailsTapGuard();
+    await closeDetails();
+  }
 }
+
+// A quick second tap after Mark done shouldn't activate the main view underneath it.
+let removeDetailsTapGuard: (() => void) | null = null;
+function startDetailsTapGuard() {
+  removeDetailsTapGuard?.();
+  let suppressed = false;
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout>;
+  const types = ["pointerdown", "pointerup", "click"];
+  const remove = () => {
+    clearTimeout(timer);
+    for (const type of types) window.removeEventListener(type, guard, true);
+    if (removeDetailsTapGuard === remove) removeDetailsTapGuard = null;
+  };
+  function guard(e: Event) {
+    if (e.type === "pointerdown") {
+      if (expired) {
+        remove();
+        return;
+      }
+      suppressed = true;
+      e.stopPropagation();
+      return;
+    }
+    if (e.type === "click") {
+      const click = e as MouseEvent;
+      if (click.detail !== 0 && (!expired || suppressed)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      suppressed = false;
+      if (expired) remove();
+      return;
+    }
+    if (suppressed) e.stopPropagation();
+  }
+  for (const type of types) window.addEventListener(type, guard, true);
+  timer = setTimeout(() => {
+    expired = true;
+    if (!suppressed) {
+      remove();
+    } else {
+      // The second press began during the guard; also catch its click if it follows.
+      timer = setTimeout(remove, 1000);
+    }
+  }, 500);
+  removeDetailsTapGuard = remove;
+}
+onBeforeUnmount(() => removeDetailsTapGuard?.());
 
 const visibleDetailsDoneError = computed(() =>
   detailsDoneError.value && detailsDoneError.value.id === selectedId.value && detailsDoneError.value.visit === detailsVisit
