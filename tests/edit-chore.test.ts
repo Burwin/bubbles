@@ -226,19 +226,19 @@ describe("H-355 — editing a chore", () => {
 
   it.each(["furnace", "empty"])("BUB-23, BUB-100, BUB-101: changing the repeat of %s updates its bubble weight", async (id) => {
     const chore: HomeMaintenanceChore = id === "furnace"
-      ? { ...original, importance: 1, lastDoneDate: day(-10), repeat: { every: 20, unit: "days" } }
-      : { ...other, firstDueDate: day(10), repeat: { every: 20, unit: "days" } };
+      ? { ...original, importance: 1, lastDoneDate: day(-32), repeat: { every: 20, unit: "days" } }
+      : { ...other, firstDueDate: day(-12), repeat: { every: 20, unit: "days" } };
     await store.delete(id === "furnace" ? "empty" : "furnace");
     await store.save(chore);
     let w = await openApp();
-    expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe("0.177");
+    expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe("8.000");
     w = await openEditor(id);
     await w.get('[data-testid="repeat-every"]').setValue(40);
     await click(w, "Save changes");
     await w.get('[data-testid="details-back"]').trigger("click");
     await settle();
-    // Done 10 days ago, or due in 10 days, with a 40-day interval.
-    expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe(id === "furnace" ? "0.074" : "0.420");
+    // Done 32 days ago: 32/40 of the interval. First due 12 days ago: 52/40 of the interval.
+    expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe(id === "furnace" ? "0.500" : "2.828");
   });
 
   it.each(["Cancel", "Escape"])("BUB-76, BUB-75: canceling an edit with %s keeps the chore as it was", async (how) => {
