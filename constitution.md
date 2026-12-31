@@ -108,6 +108,7 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-39: The heaviest bubble sits in the center.
 - BUB-40: The other bubbles are packed around the center.
 - BUB-41: A bubble's width compared with another bubble's width matches the ratio of their weights.
+- BUB-105: A chore shows as a bubble only once its weight is at least 50%.
 
 ### Details
 
