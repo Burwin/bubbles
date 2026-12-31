@@ -1,4 +1,4 @@
-import type { WeightedItem } from "@bubbles/core";
+import { compareHeaviestFirst, weightRatio, type WeightedItem } from "@bubbles/core";
 import BubbleView from "./BubbleView.vue";
 
 export interface PlacedBubble {
@@ -92,6 +92,9 @@ export function formatDueLabel(daysUntilDue: number): string {
   return months === 1 ? "In 1 month" : `In ${months} months`;
 }
 
+// BUB-105: the weight includes importance.
+const MIN_BUBBLE_WEIGHT = 0.5;
+
 /**
  * Packs up to maxBubbles (default 10) bubbles around the heaviest bubble in the center.
  * - BUB-36: at most 10 bubbles, starting with the heaviest.
@@ -100,6 +103,7 @@ export function formatDueLabel(daysUntilDue: number): string {
  * - BUB-39: heaviest bubble sits at (width/2, height/2).
  * - BUB-40: other bubbles packed tightly around the center without overlap.
  * - BUB-41: every bubble's diameter is strictly proportional to its weight (weight * scale).
+ * - BUB-105: a chore shows as a bubble only once its weight, including importance, is at least 50%.
  */
 export function packBubbles(
   items: WeightedItem[],
@@ -115,9 +119,9 @@ export function packBubbles(
     return { bubbles: [], listItems: [] };
   }
 
-  const sorted = [...items].sort((a, b) => b.weight - a.weight);
+  const sorted = [...items].sort(compareHeaviestFirst);
   const heaviest = sorted[0];
-  if (heaviest.weight <= 0) {
+  if (!(heaviest.weight >= MIN_BUBBLE_WEIGHT)) {
     return { bubbles: [], listItems: sorted };
   }
 
@@ -125,7 +129,6 @@ export function packBubbles(
   // Larger overdue weights grow the center bubble, naturally crowding out smaller slots (BUB-37)
   const urgencyFactor = Math.min(1.45, Math.max(0.95, heaviest.weight));
   const centerDiameter = Math.min(minSide * 0.44, Math.max(96, minSide * 0.29 * urgencyFactor));
-  const scale = centerDiameter / heaviest.weight;
 
   const cx0 = width / 2;
   const cy0 = height / 2;
@@ -155,12 +158,12 @@ export function packBubbles(
 
   for (let idx = 1; idx < sorted.length; idx++) {
     const item = sorted[idx];
-    if (bubbles.length >= maxBubbles || item.weight <= 0) {
+    if (bubbles.length >= maxBubbles || !(item.weight >= MIN_BUBBLE_WEIGHT)) {
       listItems.push(item);
       continue;
     }
 
-    const diameter = item.weight * scale;
+    const diameter = centerDiameter * weightRatio(item, heaviest);
     const r = diameter / 2;
     if (diameter < 44) {
       listItems.push(item);

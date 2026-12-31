@@ -47,7 +47,10 @@ export interface BubbleItem {
 }
 
 export interface WeightedItem extends BubbleItem {
+  // Always finite. Weights larger than Number.MAX_VALUE are stored as Number.MAX_VALUE,
+  // and overflowLog2Weight keeps the actual weight in log space.
   weight: number;
+  overflowLog2Weight?: number;
   dueDate: string;
   daysUntilDue: number;
 }
@@ -222,28 +225,71 @@ export function intervalSharePassed(item: BubbleItem, now: Date | string): numbe
  * 100% on the due date for normal importance (default normal = 1), doubling with
  * each fifth of the interval, then multiplied by importance.
  */
+function log2Weight(item: BubbleItem, now: Date | string): number {
+  const share = intervalSharePassed(item, now);
+  const importance = item.importance ?? NORMAL_IMPORTANCE;
+  return Math.log2(importance) + 5 * (share - 1);
+}
+
 export function calculateWeight(item: BubbleItem, now: Date | string): number {
   const share = intervalSharePassed(item, now);
   const importance = item.importance ?? NORMAL_IMPORTANCE;
-  return importance * 2 ** (5 * (share - 1));
+  const weight = importance * 2 ** (5 * (share - 1));
+  if (Number.isFinite(weight)) return weight;
+  if (importance > 0) {
+    // Low importance can still give a finite weight when the exponential factor itself overflows.
+    return Math.min(Number.MAX_VALUE, 2 ** log2Weight(item, now));
+  }
+  if (importance < 0) return -Number.MAX_VALUE;
+  return 0;
+}
+
+// Positive weights in log space, including those too large to store as a number.
+function weightedLog2(item: WeightedItem): number {
+  return item.overflowLog2Weight ?? Math.log2(item.weight);
+}
+
+// Negative when a is heavier than b, positive when b is heavier, zero when equal.
+export function compareHeaviestFirst(a: WeightedItem, b: WeightedItem): number {
+  const overflow = a.overflowLog2Weight !== undefined || b.overflowLog2Weight !== undefined;
+  const aw = overflow ? weightedLog2(a) : a.weight;
+  const bw = overflow ? weightedLog2(b) : b.weight;
+  if (aw === bw) return 0;
+  return bw > aw ? 1 : -1;
+}
+
+// The weight of item divided by the weight of other (other must be positive).
+export function weightRatio(item: WeightedItem, other: WeightedItem): number {
+  if (item.overflowLog2Weight !== undefined || other.overflowLog2Weight !== undefined) {
+    if (item.weight <= 0) return 0;
+    return 2 ** (weightedLog2(item) - weightedLog2(other));
+  }
+  return item.weight / other.weight;
 }
 
 export function scoreItems(items: BubbleItem[], now: Date | string): WeightedItem[] {
   const nowDate = parseIsoDate(now);
   const scored: WeightedItem[] = items.map((item) => {
     const { due } = cycleBounds(item);
+    // Drop any value carried over if an already scored item is scored again.
+    const { overflowLog2Weight: _previous, ...base } = item as WeightedItem;
     const weight = calculateWeight(item, now);
     const daysUntilDue = Math.round((due.getTime() - nowDate.getTime()) / DAY_MS);
-    return {
-      ...item,
+    const result: WeightedItem = {
+      ...base,
       weight,
       dueDate: formatIsoDate(due),
       daysUntilDue,
     };
+    if (weight === Number.MAX_VALUE) {
+      result.overflowLog2Weight = log2Weight(item, now);
+    }
+    return result;
   });
 
   return scored.sort((a, b) => {
-    if (b.weight !== a.weight) return b.weight - a.weight;
+    const order = compareHeaviestFirst(a, b);
+    if (order !== 0) return order;
     if (a.daysUntilDue !== b.daysUntilDue) return a.daysUntilDue - b.daysUntilDue;
     return a.title.localeCompare(b.title);
   });
