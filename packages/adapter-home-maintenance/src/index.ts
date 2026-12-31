@@ -1,10 +1,13 @@
-import type { BubbleItem, BubbleSource, RepeatInterval } from "@bubbles/core";
+import type { BubbleItem, BubbleSource, ChoreRepeat } from "@bubbles/core";
 
 export interface HomeMaintenanceChore {
   id: string;
   title: string;
-  repeat: RepeatInterval;
+  repeat: ChoreRepeat;
   firstDueDate: string;
+  // Fixed-time-of-year chores: the next due date now, and what marking done replaced (for Undo).
+  scheduledDueDate?: string | null;
+  dueBeforeDone?: { scheduledDueDate: string | null; repeat: ChoreRepeat } | null;
   lastDoneDate: string | null;
   importance?: number;
   notes: string;
@@ -38,6 +41,7 @@ export const homeMaintenanceAdapter: BubbleSource<HomeMaintenanceChore> = {
         repeat: { ...chore.repeat },
         firstDueDate: chore.firstDueDate,
         lastDoneDate: chore.lastDoneDate,
+        ...(chore.scheduledDueDate ? { scheduledDueDate: chore.scheduledDueDate } : {}),
         notes: chore.notes,
       };
       if (chore.importance !== undefined) {

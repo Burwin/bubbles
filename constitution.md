@@ -48,11 +48,11 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-13: Adding a chore opens a full-screen form.
 - BUB-14: Each chore has a title.
 - BUB-15: The owner can set a chore to repeat every chosen number of days, weeks, or months.
-- BUB-16: When adding a chore, the form asks when the chore should first be due.
-- BUB-17: A new chore is first due on the date the owner chose.
+- BUB-16: When adding a chore, the form asks when the chore should first be due. [REPLACED_BY: BUB-90]
+- BUB-17: A new chore is first due on the date the owner chose. [REPLACED_BY: BUB-91]
 - BUB-18: After a chore that repeats every chosen number of days, weeks, or months is marked done, its next due date is one interval after the day it was actually done.
 - BUB-19: A chore can repeat at a fixed time of year that the owner chooses.
-- BUB-20: After a fixed-time-of-year chore is marked done, it is next due at that same fixed time the following year.
+- BUB-20: After a fixed-time-of-year chore is marked done, it is next due at that same fixed time the following year. [REPLACED_BY: BUB-94]
 - BUB-21: The owner can add optional notes to a chore.
 - BUB-22: The owner can edit a chore's title.
 - BUB-23: The owner can edit how a chore repeats.
@@ -66,6 +66,14 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-82: When adding a chore, the form lets the owner choose Low, Normal, or High importance.
 - BUB-83: When editing a chore, the form lets the owner choose Low, Normal, or High importance.
 - BUB-84: When editing a chore, the form starts with the chore's current importance selected.
+- BUB-88: When adding a chore, the form lets the owner choose a month and day for it to repeat every year.
+- BUB-89: When editing a chore, the form lets the owner choose a month and day for it to repeat every year.
+- BUB-90: When adding a chore that repeats every chosen number of days, weeks, or months, the form asks when the chore should first be due. [REPLACES: BUB-16]
+- BUB-91: A new chore that repeats every chosen number of days, weeks, or months is first due on the date the owner chose. [REPLACES: BUB-17]
+- BUB-92: A new fixed-time-of-year chore is first due the first time its chosen month and day comes on or after the day it is added.
+- BUB-93: When an edit gives a chore a different fixed time of year, the chore is next due the first time its chosen month and day comes on or after the day of the edit.
+- BUB-94: After a fixed-time-of-year chore is marked done, it is next due the first time its chosen month and day comes after both the day it was done and the day it was due. [REPLACES: BUB-20]
+- BUB-95: In years without February 29, a chore set for February 29 is due on February 28.
 
 ### Weight and importance
 
@@ -81,6 +89,8 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-85: Choosing Low gives a chore an importance of 0.5.
 - BUB-86: Choosing Normal gives a chore an importance of 1.
 - BUB-87: Choosing High gives a chore an importance of 2.
+- BUB-96: A fixed-time-of-year chore has an interval of 1 year.
+- BUB-97: A fixed-time-of-year chore's weight is the share of the one year ending on its next due date that has passed, times its importance.
 
 ### Main view
 
@@ -107,6 +117,7 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-67: A chore's details have an 'Edit notes' button that opens that chore's notes for editing.
 - BUB-69: Lines in a chore's notes that start with a number followed by a period show as numbered steps in the chore's details.
 - BUB-74: A chore's details have an 'Edit chore' button that opens that chore's title and repeat for editing.
+- BUB-98: A fixed-time-of-year chore's details show the month and day it repeats each year.
 
 ### Marking done and undoing
 

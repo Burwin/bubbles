@@ -213,8 +213,15 @@ function localToday(): string {
 }
 
 // Update only the completion date in the current local chore, keeping any newer notes.
-function setLastDone(id: string, lastDoneDate: string | null) {
-  chores.value = chores.value.map((c) => (c.id === id ? { ...c, lastDoneDate } : c));
+// Update the completion date, and for a fixed-time-of-year chore its next due date,
+// keeping any newer notes.
+function setLastDone(id: string, lastDoneDate: string | null, saved?: HomeMaintenanceChore) {
+  chores.value = chores.value.map((c) => {
+    if (c.id !== id) return c;
+    const next = { ...c, lastDoneDate };
+    if (saved && "scheduledDueDate" in saved) next.scheduledDueDate = saved.scheduledDueDate;
+    return next;
+  });
 }
 
 // H-351: holding a bubble or list chore for 1 second marks it done and saves that day (BUB-4, BUB-51, BUB-70).
@@ -342,7 +349,7 @@ async function saveCompletion(id: string, details?: number): Promise<boolean> {
     }
     const data = (await res.json()) as { chore: HomeMaintenanceChore };
     if (session !== doneSession || !authenticated.value) return false;
-    setLastDone(id, data.chore.lastDoneDate);
+    setLastDone(id, data.chore.lastDoneDate, data.chore);
     // BUB-78: a saved completion ends the Undo for the previous one, unless a later completion was already saved.
     if (completion > latestSavedCompletion) {
       latestSavedCompletion = completion;
@@ -426,7 +433,7 @@ async function undoDone() {
     }
     const data = (await res.json()) as { chore: HomeMaintenanceChore };
     if (session !== doneSession || !authenticated.value) return;
-    setLastDone(offer.id, data.chore.lastDoneDate ?? null);
+    setLastDone(offer.id, data.chore.lastDoneDate ?? null, data.chore);
   } catch {
     if (session === doneSession && authenticated.value) {
       undoError.value = "The chore could not be undone. It is still marked done.";
@@ -578,6 +585,7 @@ async function saveChoreEdit(changes: ChoreEdit) {
       body: JSON.stringify({
         title: changes.title,
         repeat: changes.repeat,
+        ...(changes.editedOn ? { editedOn: changes.editedOn } : {}),
         ...(changes.importance !== undefined ? { importance: changes.importance } : {}),
       }),
     });
@@ -597,12 +605,20 @@ async function saveChoreEdit(changes: ChoreEdit) {
     }
     const data = (await res.json()) as { chore: HomeMaintenanceChore };
     if (editingChore.value !== session) return;
-    const { title, repeat } = data.chore;
-    chores.value = chores.value.map((c) =>
-      c.id === session.id
-        ? { ...c, title, repeat, ...(changes.importance !== undefined ? { importance: data.chore.importance } : {}) }
-        : c
-    );
+    const { title, repeat, firstDueDate, scheduledDueDate } = data.chore;
+    chores.value = chores.value.map((c) => {
+      if (c.id !== session.id) return c;
+      const next = {
+        ...c,
+        title,
+        repeat,
+        firstDueDate,
+        ...(changes.importance !== undefined ? { importance: data.chore.importance } : {}),
+      };
+      if (scheduledDueDate) next.scheduledDueDate = scheduledDueDate;
+      else delete next.scheduledDueDate;
+      return next;
+    });
     closeChoreEditor();
   } catch {
     if (editingChore.value === session) {

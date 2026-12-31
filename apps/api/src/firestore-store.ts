@@ -1,6 +1,6 @@
 import { Firestore } from "@google-cloud/firestore";
 import { SEED_CHORES, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
-import type { ChoreEdit, ChoreStore } from "./app.js";
+import { completionChanges, editChanges, undoChanges, type ChoreEdit, type ChoreStore } from "./app.js";
 
 export class FirestoreChoreStore implements ChoreStore {
   private readonly db: Firestore;
@@ -45,8 +45,9 @@ export class FirestoreChoreStore implements ChoreStore {
       const snap = await tx.get(ref);
       if (!snap.exists) return null;
       const current = snap.data() as HomeMaintenanceChore;
-      tx.update(ref, { lastDoneDate });
-      return { ...current, lastDoneDate };
+      const changes = completionChanges(current, lastDoneDate);
+      tx.update(ref, changes);
+      return { ...current, ...changes };
     });
   }
 
@@ -58,8 +59,9 @@ export class FirestoreChoreStore implements ChoreStore {
       const snap = await tx.get(ref);
       if (!snap.exists) return null;
       const current = snap.data() as HomeMaintenanceChore;
-      tx.update(ref, { lastDoneDate });
-      return { ...current, lastDoneDate };
+      const changes = undoChanges(current, lastDoneDate);
+      tx.update(ref, changes);
+      return { ...current, ...changes };
     });
   }
 
@@ -67,15 +69,11 @@ export class FirestoreChoreStore implements ChoreStore {
   async editChore(id: string, changes: ChoreEdit): Promise<HomeMaintenanceChore | null> {
     await this.ensureSeeded();
     const ref = this.db.collection(this.collectionName).doc(id);
-    const update = {
-      title: changes.title,
-      repeat: { every: changes.repeat.every, unit: changes.repeat.unit },
-      ...(changes.importance !== undefined ? { importance: changes.importance } : {}),
-    };
     return this.db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) return null;
       const current = snap.data() as HomeMaintenanceChore;
+      const update = editChanges(current, changes);
       tx.update(ref, update);
       return { ...current, ...update };
     });

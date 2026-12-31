@@ -2,15 +2,108 @@ import crypto from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { SEED_CHORES, isChoreImportance, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
-import { isCalendarDate, isRepeatWithinLimit, isTitleWithinLimit, isValidRepeatCount, type RepeatInterval } from "@bubbles/core";
+import {
+  firstFixedDueOnOrAfter,
+  fixedScheduledDue,
+  isCalendarDate,
+  isFixedYearRepeat,
+  isRepeatWithinLimit,
+  isTitleWithinLimit,
+  isValidFixedYearRepeat,
+  isValidRepeatCount,
+  nextFixedDueAfterDone,
+  type ChoreRepeat,
+} from "@bubbles/core";
 
 export const DEFAULT_OWNER_EMAIL = "burwin.harris@gmail.com";
 const SESSION_COOKIE = "bubbles_session";
 
 export interface ChoreEdit {
   title: string;
-  repeat: RepeatInterval;
+  repeat: ChoreRepeat;
   importance?: number;
+  // The owner's local day of the edit, used when the edit sets a fixed time of year (BUB-93).
+  editedOn?: string;
+}
+
+export function isValidChoreRepeat(repeat: unknown): repeat is ChoreRepeat {
+  if (isFixedYearRepeat(repeat)) return isValidFixedYearRepeat(repeat);
+  const r = repeat as { every?: unknown; unit?: unknown } | null;
+  return (
+    !!r &&
+    isValidRepeatCount(r.every) &&
+    ["days", "weeks", "months"].includes(r.unit as string) &&
+    isRepeatWithinLimit(r as { every: number; unit: "days" | "weeks" | "months" })
+  );
+}
+
+function copyRepeat(repeat: ChoreRepeat): ChoreRepeat {
+  return isFixedYearRepeat(repeat)
+    ? { unit: "year", month: repeat.month, day: repeat.day }
+    : { every: repeat.every, unit: repeat.unit };
+}
+
+function sameRepeat(a: ChoreRepeat, b: ChoreRepeat): boolean {
+  if (isFixedYearRepeat(a) || isFixedYearRepeat(b)) {
+    return isFixedYearRepeat(a) && isFixedYearRepeat(b) && a.month === b.month && a.day === b.day;
+  }
+  return a.every === b.every && a.unit === b.unit;
+}
+
+function todayUtc(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// BUB-51, BUB-94: record the day done; a fixed-time-of-year chore also moves to its next due date,
+// remembering the due date it replaced so Undo can put it back.
+export function completionChanges(current: HomeMaintenanceChore, lastDoneDate: string): Partial<HomeMaintenanceChore> {
+  if (!isFixedYearRepeat(current.repeat)) {
+    return current.dueBeforeDone ? { lastDoneDate, dueBeforeDone: null } : { lastDoneDate };
+  }
+  return {
+    lastDoneDate,
+    scheduledDueDate: nextFixedDueAfterDone(current.repeat, lastDoneDate, fixedScheduledDue(current)),
+    dueBeforeDone: { scheduledDueDate: current.scheduledDueDate ?? null, repeat: copyRepeat(current.repeat) },
+  };
+}
+
+// BUB-79, BUB-80: put back when it was last done, and the due date marking done replaced,
+// unless an edit has since given the chore a different repeat.
+export function undoChanges(current: HomeMaintenanceChore, lastDoneDate: string | null): Partial<HomeMaintenanceChore> {
+  const changes: Partial<HomeMaintenanceChore> = { lastDoneDate };
+  const before = current.dueBeforeDone;
+  if (before && isFixedYearRepeat(current.repeat) && sameRepeat(before.repeat, current.repeat)) {
+    changes.scheduledDueDate = before.scheduledDueDate ?? current.firstDueDate;
+  }
+  if (before) changes.dueBeforeDone = null;
+  return changes;
+}
+
+// BUB-93: an edit that gives a chore a different fixed time of year sets its next due date
+// to the first time that month and day comes on or after the day of the edit.
+export function editChanges(current: HomeMaintenanceChore, changes: ChoreEdit): Partial<HomeMaintenanceChore> {
+  const update: Partial<HomeMaintenanceChore> = {
+    title: changes.title,
+    repeat: copyRepeat(changes.repeat),
+    ...(changes.importance !== undefined ? { importance: changes.importance } : {}),
+  };
+  const next = changes.repeat;
+  // BUB-80: a changed schedule replaces the due date, so a later Undo must keep the edit.
+  if (current.dueBeforeDone && !sameRepeat(current.repeat, next)) {
+    update.dueBeforeDone = null;
+  }
+  if (isFixedYearRepeat(next)) {
+    const wasSame = isFixedYearRepeat(current.repeat) && sameRepeat(current.repeat, next);
+    if (!wasSame) {
+      const due = firstFixedDueOnOrAfter(next, changes.editedOn ?? todayUtc());
+      update.scheduledDueDate = due;
+      if (!current.lastDoneDate) update.firstDueDate = due;
+    }
+  } else if (isFixedYearRepeat(current.repeat) && !current.lastDoneDate) {
+    // Switching a never-done chore back keeps the next due date it had.
+    update.firstDueDate = fixedScheduledDue(current);
+  }
+  return update;
 }
 
 export interface ChoreStore {
@@ -84,7 +177,7 @@ export class MemoryChoreStore implements ChoreStore {
   async markDone(id: string, lastDoneDate: string): Promise<HomeMaintenanceChore | null> {
     const current = this.chores.get(id);
     if (!current) return null;
-    const updated = { ...current, lastDoneDate };
+    const updated = { ...current, ...completionChanges(current, lastDoneDate) };
     this.chores.set(id, updated);
     return structuredClone(updated);
   }
@@ -93,7 +186,7 @@ export class MemoryChoreStore implements ChoreStore {
   async restoreLastDone(id: string, lastDoneDate: string | null): Promise<HomeMaintenanceChore | null> {
     const current = this.chores.get(id);
     if (!current) return null;
-    const updated = { ...current, lastDoneDate };
+    const updated = { ...current, ...undoChanges(current, lastDoneDate) };
     this.chores.set(id, updated);
     return structuredClone(updated);
   }
@@ -109,12 +202,7 @@ export class MemoryChoreStore implements ChoreStore {
   async editChore(id: string, changes: ChoreEdit): Promise<HomeMaintenanceChore | null> {
     const current = this.chores.get(id);
     if (!current) return null;
-    const updated = {
-      ...current,
-      title: changes.title,
-      repeat: { every: changes.repeat.every, unit: changes.repeat.unit },
-      ...(changes.importance !== undefined ? { importance: changes.importance } : {}),
-    };
+    const updated = { ...current, ...editChanges(current, changes) };
     this.chores.set(id, updated);
     return structuredClone(updated);
   }
@@ -165,26 +253,27 @@ function parseCookies(header?: string): Record<string, string> {
 function sanitizeChore(id: string, body: any): HomeMaintenanceChore | null {
   if (!body || typeof body.title !== "string" || !body.title.trim() || !isTitleWithinLimit(body.title)) return null;
   const repeat = body.repeat;
-  if (
-    !repeat ||
-    !isValidRepeatCount(repeat.every) ||
-    !["days", "weeks", "months"].includes(repeat.unit) ||
-    !isRepeatWithinLimit(repeat)
-  ) {
+  if (!isValidChoreRepeat(repeat)) {
     return null;
   }
-  if (!isCalendarDate(body.firstDueDate)) {
+  // BUB-92: a new fixed-time-of-year chore's first due date is set from the day it is added.
+  if (isFixedYearRepeat(repeat)) {
+    if (!isCalendarDate(body.addedOn)) return null;
+  } else if (!isCalendarDate(body.firstDueDate)) {
     return null;
   }
   // BUB-32, BUB-33: explicitly omit any promise or priority fields
   const chore: HomeMaintenanceChore = {
     id,
     title: body.title.trim(),
-    repeat: { every: repeat.every, unit: repeat.unit },
-    firstDueDate: body.firstDueDate,
+    repeat: copyRepeat(repeat),
+    firstDueDate: isFixedYearRepeat(repeat) ? firstFixedDueOnOrAfter(repeat, body.addedOn) : body.firstDueDate,
     lastDoneDate: typeof body.lastDoneDate === "string" ? body.lastDoneDate : null,
     notes: typeof body.notes === "string" ? body.notes : "",
   };
+  if (isFixedYearRepeat(repeat)) {
+    chore.scheduledDueDate = chore.firstDueDate;
+  }
   // BUB-29, BUB-30, BUB-85 to BUB-87: optional, but a supplied value must be one of the choices.
   if (body.importance !== undefined) {
     if (!isChoreImportance(body.importance)) return null;
@@ -389,10 +478,8 @@ export function createApp(options: CreateAppOptions = {}) {
       typeof title !== "string" ||
       !title.trim() ||
       !isTitleWithinLimit(title) ||
-      !repeat ||
-      !isValidRepeatCount(repeat.every) ||
-      !["days", "weeks", "months"].includes(repeat.unit) ||
-      !isRepeatWithinLimit(repeat) ||
+      !isValidChoreRepeat(repeat) ||
+      (isFixedYearRepeat(repeat) && body.editedOn !== undefined && !isCalendarDate(body.editedOn)) ||
       (body.importance !== undefined && !isChoreImportance(body.importance))
     ) {
       res.status(400).json({ error: "Invalid chore payload." });
@@ -401,7 +488,8 @@ export function createApp(options: CreateAppOptions = {}) {
     const saved = id
       ? await store.editChore(id, {
           title: title.trim(),
-          repeat: { every: repeat.every, unit: repeat.unit },
+          repeat: copyRepeat(repeat),
+          ...(typeof body.editedOn === "string" ? { editedOn: body.editedOn } : {}),
           ...(body.importance !== undefined ? { importance: body.importance } : {}),
         })
       : null;

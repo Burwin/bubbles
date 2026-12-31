@@ -42,8 +42,16 @@ function formatDate(iso: string): string {
 }
 
 // BUB-46: how often it repeats
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+// BUB-46, BUB-98: how often it repeats, or the month and day it repeats each year.
 const repeatsLabel = computed(() => {
-  const { every, unit } = props.item.repeat;
+  const repeat = props.item.repeat;
+  if (repeat.unit === "year") return "Every " + MONTH_NAMES[repeat.month - 1] + " " + repeat.day;
+  const { every, unit } = repeat;
   if (unit === "months" && every % 12 === 0) {
     const years = every / 12;
     return years === 1 ? "Every year" : `Every ${years} years`;
@@ -92,7 +100,9 @@ function isRedundantScheduleLine(line: string): boolean {
   const m = /^Repeats:\s*(.*?)\.?$/i.exec(line);
   if (!m) return false;
   const said = m[1].trim().toLowerCase();
-  const { every, unit } = props.item.repeat;
+  const repeat = props.item.repeat;
+  if (repeat.unit === "year") return false;
+  const { every, unit } = repeat;
   return schedulePhrases(every, unit).some((p) => p.toLowerCase() === said);
 }
 
