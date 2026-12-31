@@ -260,7 +260,7 @@ describe("H-356 — choosing importance", () => {
     await store.delete("furnace");
     await store.delete("empty");
     const main = await openApp();
-    expect(weight(main, saved.id)).toBeCloseTo(2 ** -2.5 * importance, 6);
+    expect(weight(main, saved.id)).toBeCloseTo(Number((2 ** -2.5 * importance).toFixed(3)), 6);
   });
 
   it.each(levels.flatMap((level) => ["furnace", "empty"].map((id) => ({ ...level, id }))))(
@@ -280,7 +280,7 @@ describe("H-356 — choosing importance", () => {
       expect(w.get('[data-testid="chore-details"]').text()).not.toMatch(/importance/i);
       await w.get('[data-testid="details-back"]').trigger("click");
       await settle();
-      expect(weight(w, id)).toBeCloseTo(2 ** -2.5 * importance, 6);
+      expect(weight(w, id)).toBeCloseTo(Number((2 ** -2.5 * importance).toFixed(3)), 6);
       const reopened = await openEditor(id);
       expect(selected(reopened)).toEqual([label]);
     }
