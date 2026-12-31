@@ -246,7 +246,7 @@ describe("H-356 — choosing importance", () => {
     expect(selected(w)).toEqual([c.label]);
   });
 
-  it.each(levels)("$rule, BUB-29, BUB-62: adding a chore with $label saves $importance", async ({ label, importance }) => {
+  it.each(levels)("$rule, BUB-29, BUB-101: adding a chore with $label saves $importance", async ({ label, importance }) => {
     const w = await openAdd();
     await choose(w, label);
     await click(w, "Add chore");
@@ -260,11 +260,11 @@ describe("H-356 — choosing importance", () => {
     await store.delete("furnace");
     await store.delete("empty");
     const main = await openApp();
-    expect(weight(main, saved.id)).toBeCloseTo(0.5 * importance, 6);
+    expect(weight(main, saved.id)).toBeCloseTo(2 ** -2.5 * importance, 6);
   });
 
   it.each(levels.flatMap((level) => ["furnace", "empty"].map((id) => ({ ...level, id }))))(
-    "$rule, BUB-31, BUB-26, BUB-62: editing $id to $label saves $importance",
+    "$rule, BUB-31, BUB-100, BUB-101: editing $id to $label saves $importance",
     async ({ label, importance, id }) => {
       await store.delete(id === "furnace" ? "empty" : "furnace");
       const start = importance === 2 ? 0.5 : 2;
@@ -280,7 +280,7 @@ describe("H-356 — choosing importance", () => {
       expect(w.get('[data-testid="chore-details"]').text()).not.toMatch(/importance/i);
       await w.get('[data-testid="details-back"]').trigger("click");
       await settle();
-      expect(weight(w, id)).toBeCloseTo(0.5 * importance, 6);
+      expect(weight(w, id)).toBeCloseTo(2 ** -2.5 * importance, 6);
       const reopened = await openEditor(id);
       expect(selected(reopened)).toEqual([label]);
     }

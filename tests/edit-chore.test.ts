@@ -192,7 +192,7 @@ describe("H-355 — editing a chore", () => {
     expect(reopened.get('[data-testid="details-last-done"]').text()).toContain("Jan 31, 2027");
   });
 
-  it("BUB-18, BUB-23, BUB-26: after saving a new repeat, the details and main view show the updated chore", async () => {
+  it("BUB-18, BUB-23, BUB-100: after saving a new repeat, the details and main view show the updated chore", async () => {
     const done = { ...original, lastDoneDate: "2026-12-01", repeat: { every: 10, unit: "days" as const } };
     await store.save(done);
     const w = await openEditor();
@@ -206,7 +206,7 @@ describe("H-355 — editing a chore", () => {
     expect(await stored()).toEqual({ ...done, repeat: { every: 30, unit: "days" } });
   });
 
-  it("BUB-22, BUB-23, BUB-62: editing a chore never done keeps its first due date", async () => {
+  it("BUB-22, BUB-23, BUB-101: editing a chore never done keeps its first due date", async () => {
     const w = await openEditor("empty");
     await w.get('[data-testid="chore-title"]').setValue("<img src=x onerror=alert(1)>");
     await w.get('[data-testid="repeat-every"]').setValue(2);
@@ -224,21 +224,21 @@ describe("H-355 — editing a chore", () => {
     expect(await stored()).toEqual(original);
   });
 
-  it.each(["furnace", "empty"])("BUB-23, BUB-26, BUB-62: changing the repeat of %s updates its bubble weight", async (id) => {
+  it.each(["furnace", "empty"])("BUB-23, BUB-100, BUB-101: changing the repeat of %s updates its bubble weight", async (id) => {
     const chore: HomeMaintenanceChore = id === "furnace"
       ? { ...original, importance: 1, lastDoneDate: day(-10), repeat: { every: 20, unit: "days" } }
       : { ...other, firstDueDate: day(10), repeat: { every: 20, unit: "days" } };
     await store.delete(id === "furnace" ? "empty" : "furnace");
     await store.save(chore);
     let w = await openApp();
-    expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe("0.500");
+    expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe("0.177");
     w = await openEditor(id);
     await w.get('[data-testid="repeat-every"]').setValue(40);
     await click(w, "Save changes");
     await w.get('[data-testid="details-back"]').trigger("click");
     await settle();
     // Done 10 days ago, or due in 10 days, with a 40-day interval.
-    expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe(id === "furnace" ? "0.250" : "0.750");
+    expect(w.get('[data-testid="bubble"][data-id="' + id + '"]').attributes("data-weight")).toBe(id === "furnace" ? "0.074" : "0.420");
   });
 
   it.each(["Cancel", "Escape"])("BUB-76, BUB-75: canceling an edit with %s keeps the chore as it was", async (how) => {

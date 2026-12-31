@@ -305,7 +305,7 @@ describe("H-357 — editing to a fixed time of year", () => {
     expect(w.get('[data-testid="details-next-due"]').text()).toContain("Dec 15, 2026");
   });
 
-  it("BUB-62: switching a never-done fixed-time-of-year chore back to days, weeks, or months keeps its next due date", async () => {
+  it("BUB-101: switching a never-done fixed-time-of-year chore back to days, weeks, or months keeps its next due date", async () => {
     const w = await openEditor("hose");
     await w.get('[data-testid="repeat-kind-interval"]').trigger("click");
     await settle();

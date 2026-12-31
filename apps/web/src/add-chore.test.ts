@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 // H-348: Add a chore. Pins BUB-12, BUB-13, BUB-15, BUB-16, BUB-17,
-// and the rules that also apply to a new chore: BUB-4, BUB-14, BUB-30, BUB-62.
+// and the rules that also apply to a new chore: BUB-4, BUB-14, BUB-30, BUB-101.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { homeMaintenanceAdapter, SEED_CHORES, type HomeMaintenanceChore } from "@bubbles/adapter-home-maintenance";
-import { scoreItems } from "@bubbles/core";
+import { intervalSharePassed, scoreItems } from "@bubbles/core";
 import App from "./App.vue";
 
 type Saved = { id: string; body: any };
@@ -197,7 +197,7 @@ describe("H-348 — Add a chore", () => {
     expect(scored.weight).toBeCloseTo(1, 6);
   });
 
-  it("BUB-62: until a new chore is first done, its weight is the share of time passed in the one full interval ending on its first due date", async () => {
+  it("BUB-101: until a new chore is first done, the share of its interval passed is the share of time in the one full interval ending on its first due date", async () => {
     const wrapper = await openApp();
     await openAddForm(wrapper);
     // Every 6 months, first due March 15, 2027: the first cycle starts September 15, 2026.
@@ -206,9 +206,12 @@ describe("H-348 — Add a chore", () => {
     await flushPromises();
     const saved = Array.from(server.chores.values()).find((c) => c.title === "Replace refrigerator water filter");
     const weightOn = (day: string) => scoreItems(homeMaintenanceAdapter.toBubbleItems([saved]), day)[0].weight;
-    expect(weightOn("2026-09-15")).toBeCloseTo(0, 6);
+    const items = homeMaintenanceAdapter.toBubbleItems([saved]);
+    expect(intervalSharePassed(items[0], "2026-09-15")).toBeCloseTo(0, 6);
+    expect(weightOn("2026-09-15")).toBeCloseTo(0.03125, 6);
     // December 15, 2026 is halfway through Sep 15 -> Mar 15 (91 of 181 days).
-    expect(weightOn("2026-12-15")).toBeCloseTo(91 / 181, 6);
+    expect(intervalSharePassed(items[0], "2026-12-15")).toBeCloseTo(91 / 181, 6);
+    expect(weightOn("2026-12-15")).toBeCloseTo(2 ** (5 * (91 / 181 - 1)), 6);
     expect(weightOn("2027-03-15")).toBeCloseTo(1, 6);
   });
 

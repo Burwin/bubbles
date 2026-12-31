@@ -34,9 +34,9 @@ describe("the viewer's local calendar date", () => {
   it.each([
     ["evening after UTC midnight", "2027-01-16T00:30:00Z", 0, 1],
     ["just before local midnight", "2027-01-16T04:59:59Z", 0, 1],
-    ["local midnight", "2027-01-16T05:00:00Z", -1, 1.1],
+    ["local midnight", "2027-01-16T05:00:00Z", -1, Math.SQRT2],
     ["morning", "2027-01-15T05:00:00Z", 0, 1],
-    ["start of the cycle", "2027-01-06T02:00:00Z", 10, 0],
+    ["start of the cycle", "2027-01-06T02:00:00Z", 10, 0.03125],
   ])("BUB-27: New York %s", (_name, instant, daysUntilDue, weight) => {
     const item = chore("2027-01-15");
     const now = new Date(instant);
