@@ -110,11 +110,11 @@ export class MemoryChoreStore implements ChoreStore {
     const current = this.chores.get(id);
     if (!current) return null;
     const updated = {
-    ...current,
-    title: changes.title,
-    repeat: { every: changes.repeat.every, unit: changes.repeat.unit },
-    ...(changes.importance !== undefined ? { importance: changes.importance } : {}),
-  };
+      ...current,
+      title: changes.title,
+      repeat: { every: changes.repeat.every, unit: changes.repeat.unit },
+      ...(changes.importance !== undefined ? { importance: changes.importance } : {}),
+    };
     this.chores.set(id, updated);
     return structuredClone(updated);
   }
