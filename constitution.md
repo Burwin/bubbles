@@ -128,6 +128,7 @@ Stakeholder-level invariants for this repo. Rules are law once merged to
 - BUB-78: When a chore is marked done in any way, Undo shows for 6 seconds or until a chore is marked done again. [REPLACES: BUB-57]
 - BUB-79: Tapping Undo restores when the chore was last done to what it was just before it was marked done. [REPLACES: BUB-58]
 - BUB-80: Undo keeps any other changes made to the chore after it was marked done.
+- BUB-81: Tapping Mark done in a chore's details goes back to the main view.
 
 ### Appearance
 

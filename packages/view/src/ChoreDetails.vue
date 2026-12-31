@@ -11,8 +11,11 @@ const props = defineProps<{
   returnToChoreEdit?: boolean;
   returnToNotes?: boolean;
   initialScrollTop?: number;
+  completable?: boolean;
+  completing?: boolean;
+  completionError?: string | null;
 }>();
-const emit = defineEmits<{ back: []; editNotes: [scrollTop: number]; editChore: [scrollTop: number] }>();
+const emit = defineEmits<{ back: []; editNotes: [scrollTop: number]; editChore: [scrollTop: number]; complete: [] }>();
 
 // Move focus into the details when they open, so keyboard and screen reader users land here.
 const rootEl = ref<HTMLElement | null>(null);
@@ -139,7 +142,7 @@ const noteBlocks = computed<NoteBlock[]>(() => {
     :data-id="item.id"
     :style="{ background: BUBBLE_THEME.coolBackground, color: BUBBLE_THEME.textPrimary }"
   >
-    <div class="cd-screen">
+    <div class="cd-screen" :class="{ 'cd-completable': completable }">
       <nav class="cd-nav">
         <button type="button" class="cd-back" data-testid="details-back" @click="emit('back')">
           <span aria-hidden="true">‹</span> All bubbles
@@ -201,6 +204,21 @@ const noteBlocks = computed<NoteBlock[]>(() => {
             </template>
           </div>
         </template>
+
+        <div v-if="completable" class="cd-complete">
+          <p v-if="completionError" class="cd-complete-error" role="alert" data-testid="details-done-error">{{ completionError }}</p>
+          <!-- BUB-56, BUB-81: one tap marks this chore done and goes back to the main view. -->
+          <button
+            type="button"
+            class="cd-mark-done"
+            data-testid="details-mark-done"
+            :disabled="completing"
+            @click="emit('complete')"
+          >
+            Mark done
+          </button>
+          <p class="cd-complete-hint">One tap marks it done today</p>
+        </div>
       </div>
     </div>
   </section>
@@ -234,6 +252,65 @@ const noteBlocks = computed<NoteBlock[]>(() => {
   width: 100%;
   max-width: 375px;
   margin: 0 auto;
+}
+.cd-screen.cd-completable {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.cd-completable .cd-detail {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  box-sizing: border-box;
+}
+.cd-complete {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: auto -22px -24px;
+  padding: 16px 22px 24px;
+  background: linear-gradient(to bottom, rgba(231, 237, 247, 0.92), #e3ebf6 18%);
+}
+.cd-root:has(.cd-complete) {
+  scroll-padding-bottom: 120px;
+}
+.cd-mark-done {
+  width: 100%;
+  min-height: 54px;
+  border: 0;
+  border-radius: 17px;
+  background: #1b5ba3;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.cd-mark-done:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.cd-mark-done:focus-visible {
+  outline: 3px solid #122c4a;
+  outline-offset: 3px;
+}
+.cd-complete-hint {
+  text-align: center;
+  font-size: 12px;
+  color: #45607d;
+  margin: 8px 0 0;
+  font-weight: 600;
+}
+.cd-complete-error {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fdecec;
+  color: #9e1f1f;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
 }
 .cd-nav {
   display: flex;
